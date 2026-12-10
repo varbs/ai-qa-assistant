@@ -69,3 +69,32 @@ test('missing API key gives a clear configuration error', async () => {
 
   if (saved) process.env.ANTHROPIC_API_KEY = saved;
 });
+
+test('with a JSON schema, the answer is parsed into data', async () => {
+  const sdk = fakeSdk({
+    model: 'claude-opus-5-5',
+    stop_reason: 'end_turn',
+    content: [{ type: 'text', text: '{"summary":"ok"}' }],
+    usage: { input_tokens: 100, output_tokens: 20 },
+  });
+  const schema = { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'], additionalProperties: false };
+
+  const result = await askClaude({ system: 'rules', userMessage: 'q', jsonSchema: schema, client: sdk });
+
+  assert.deepEqual(result.data, { summary: 'ok' });
+  assert.deepEqual(sdk.requests[0].output_config.format, { type: 'json_schema', schema });
+});
+
+test('broken JSON from the AI becomes a clear 502 error', async () => {
+  const sdk = fakeSdk({
+    model: 'claude-opus-5-5',
+    stop_reason: 'end_turn',
+    content: [{ type: 'text', text: '{"summary": "cut' }],
+    usage: { input_tokens: 100, output_tokens: 20 },
+  });
+
+  await assert.rejects(
+    askClaude({ system: 'rules', userMessage: 'q', jsonSchema: { type: 'object' }, client: sdk }),
+    (err) => err.statusCode === 502 && /unexpected format/.test(err.publicMessage)
+  );
+});

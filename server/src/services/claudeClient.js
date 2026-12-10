@@ -48,9 +48,10 @@ function toAppError(err) {
  * @param {string} options.system      The system prompt: rules for Claude.
  * @param {string} options.userMessage The user prompt: the tester's text.
  * @param {'low'|'medium'|'high'} [options.effort] How hard Claude should think.
+ * @param {object} [options.jsonSchema] If given, Claude must answer with JSON matching it.
  * @param {object} [options.client]    Only used by tests to pass a fake SDK client.
  */
-export async function askClaude({ system, userMessage, effort = 'medium', client }) {
+export async function askClaude({ system, userMessage, effort = 'medium', jsonSchema, client }) {
   try {
     const anthropic = client ?? getSdkClient();
 
@@ -59,7 +60,9 @@ export async function askClaude({ system, userMessage, effort = 'medium', client
       max_tokens: config.claude.maxTokens,
       system,
       messages: [{ role: 'user', content: userMessage }],
-      output_config: { effort },
+      output_config: jsonSchema
+        ? { effort, format: { type: 'json_schema', schema: jsonSchema } }
+        : { effort },
       // If the model declines a request for safety reasons, the API retries it
       // on a suitable fallback model inside the same call.
       betas: ['server-side-fallback-2026-07-01'],
@@ -77,6 +80,19 @@ export async function askClaude({ system, userMessage, effort = 'medium', client
       .join('\n')
       .trim();
 
+    // With a schema, the text is JSON. Turn it into a JavaScript object.
+    let data = null;
+    if (jsonSchema) {
+      if (response.stop_reason === 'max_tokens') {
+        throw new AppError(502, 'The AI answer was too long and got cut off. Try a shorter input.', 'stop_reason=max_tokens');
+      }
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new AppError(502, 'The AI returned an answer in an unexpected format. Please try again.', `invalid JSON: ${text.slice(0, 200)}`);
+      }
+    }
+
     const inputTokens = response.usage.input_tokens;
     const outputTokens = response.usage.output_tokens;
     const estimatedCostUsd = estimateCostUsd(config.claude.model, inputTokens, outputTokens);
@@ -85,6 +101,7 @@ export async function askClaude({ system, userMessage, effort = 'medium', client
 
     return {
       text,
+      data, // the parsed JSON object, or null when no schema was used
       model: response.model,
       stopReason: response.stop_reason, // "max_tokens" means the answer was cut off
       usage: { inputTokens, outputTokens },
