@@ -6,7 +6,7 @@ export const config = {
     model: process.env.CLAUDE_MODEL || 'claude-opus-5-5',
     // Upper limit on how many tokens Claude may write in one answer
     // (its hidden reasoning counts too). This caps the cost of a single call.
-    maxTokens: Number(process.env.CLAUDE_MAX_TOKENS) || 8000,
+    maxTokens: Number(process.env.CLAUDE_MAX_TOKENS) || 16000,
   },
   // Longest text a user may send us, in characters.
   maxInputChars: 10000,
