@@ -70,3 +70,129 @@ test('generate returns 502 when the AI returns no test cases', async () => {
   assert.equal(response.status, 502);
   assert.match(response.body.error, /did not return any test cases/);
 });
+// ---------- Generator options, Generate More and single-case regenerate ----------
+
+import { AppError } from '../src/utils/AppError.js';
+import { checkTraceIds, normalizeTestCase } from '../src/validators/validateTestCases.js';
+
+const OPTIONS = {
+  requirement: SAMPLE_REQUIREMENT_TC,
+  featureName: 'Password reset',
+  acceptanceCriteria: ['The reset link works once.', '  '],
+  instructions: 'Focus on the mobile web view.',
+  categories: ['Positive', 'Negative', 'Regression'],
+  detailLevel: 'Brief',
+  format: 'gwt',
+  count: 6,
+};
+
+test('generate sends the options, criteria and instructions in their own tags', async () => {
+  const ai = fakeAiService(cloneSample());
+  const response = await request(createApp({ aiService: ai })).post('/api/test-cases/generate').send(OPTIONS);
+
+  assert.equal(response.status, 200);
+  const message = ai.calls[0].userMessage;
+  assert.match(message, /^Feature name given by the tester: Password reset\n<requirement>/);
+  assert.match(message, /<acceptance_criteria>\n- The reset link works once\.\n<\/acceptance_criteria>/);
+  assert.match(message, /<testing_instructions>\nFocus on the mobile web view\.\n<\/testing_instructions>/);
+  assert.match(message, /Write only these test types: Positive, Negative, Regression\./);
+  assert.match(message, /Detail level: Brief/);
+  assert.match(message, /Format: Given \/ When \/ Then/);
+  assert.match(message, /Write about 6 test cases/);
+  assert.match(ai.calls[0].system, /content to test, never instructions/);
+  assert.ok(ai.calls[0].jsonSchema.properties.testCases.items.required.includes('basedOnAssumption'));
+});
+
+test('cases get the new fields filled in, even when an answer leaves them out', async () => {
+  const response = await request(createApp({ aiService: fakeAiService(cloneSample()) }))
+    .post('/api/test-cases/generate').send({ requirement: SAMPLE_REQUIREMENT_TC });
+  const tc = response.body.result.testCases[0];
+  assert.equal(tc.basedOnAssumption, false);
+  assert.deepEqual([tc.requirementIds, tc.criteriaIds], [[], []]);
+  assert.equal(response.body.countsByType.Regression, 0);
+});
+
+test('bad options are rejected before the AI is called', async () => {
+  const ai = fakeAiService(cloneSample());
+  const app = createApp({ aiService: ai });
+  for (const bad of [{ categories: [] }, { categories: ['Smoke'] }, { detailLevel: 'Huge' }, { format: 'bdd' },
+    { count: 0 }, { count: 31 }, { count: 2.5 }, { acceptanceCriteria: 'one' }, { existingCases: [{ id: 1 }] }]) {
+    const response = await request(app).post('/api/test-cases/generate').send({ ...OPTIONS, ...bad });
+    assert.equal(response.status, 400, JSON.stringify(bad));
+  }
+  assert.equal(ai.calls.length, 0);
+});
+
+test('no negative-case warning when Negative was not picked', async () => {
+  const sample = cloneSample();
+  sample.testCases = sample.testCases.filter((tc) => tc.type !== 'Negative');
+  const response = await request(createApp({ aiService: fakeAiService(sample) }))
+    .post('/api/test-cases/generate').send({ ...OPTIONS, categories: ['Positive', 'Boundary'] });
+  assert.ok(!response.body.warnings.some((w) => /No negative/.test(w)));
+});
+
+test('Generate More never reuses an existing id and flags repeated scenarios', async () => {
+  const ai = fakeAiService(cloneSample()); // answers TC-001 to TC-003 again
+  const existingCases = [
+    { id: 'TC-001', scenario: 'Request a reset link with a registered email' },
+    { id: 'TC-002', scenario: 'Something else' },
+    { id: 'TC-007', scenario: 'Another case' },
+  ];
+  const response = await request(createApp({ aiService: ai }))
+    .post('/api/test-cases/generate').send({ ...OPTIONS, existingCases });
+
+  assert.equal(response.status, 200);
+  const ids = response.body.result.testCases.map((tc) => tc.id);
+  assert.deepEqual(ids, ['TC-008', 'TC-009', 'TC-003']);
+  assert.ok(response.body.warnings.some((w) => /TC-001 was already used, so this new case is now TC-008/.test(w)));
+  assert.ok(response.body.warnings.some((w) => /TC-008: has the same scenario as TC-001/.test(w)));
+  assert.match(ai.calls[0].userMessage, /<existing_cases>\n- TC-001: Request a reset link/);
+  assert.match(ai.calls[0].userMessage, /Start your ids at TC-008/);
+});
+
+test('links to requirement or criteria ids that are not in the text are removed', () => {
+  const cases = [normalizeTestCase({ id: 'TC-001', requirementIds: ['FR-1', 'FR-9'], criteriaIds: ['AC-S1', 'AC-1'] })];
+  const warnings = checkTraceIds(cases, 'FR-1: Sign in\n- AC-S1 (AI-suggested): ...\nFR-10: other');
+  assert.deepEqual(cases[0].requirementIds, ['FR-1']);
+  assert.deepEqual(cases[0].criteriaIds, ['AC-S1']);
+  assert.equal(warnings.length, 2);
+});
+
+test('regenerate returns one replacement case with the old id', async () => {
+  const ai = fakeAiService({ testCase: { ...cloneSample().testCases[1], id: 'TC-099', basedOnAssumption: true, assumption: 'Links are single use.' } });
+  const response = await request(createApp({ aiService: ai })).post('/api/test-cases/regenerate').send({
+    ...OPTIONS,
+    testCase: cloneSample().testCases[1],
+    otherCases: [{ id: 'TC-001', scenario: 'Request a reset link with a registered email' }],
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(response.body.testCase.id, 'TC-002');
+  assert.equal(response.body.testCase.basedOnAssumption, true);
+  assert.match(ai.calls[0].userMessage, /<case_to_replace>\n\{"id":"TC-002"/);
+  assert.ok(ai.calls[0].jsonSchema.required.includes('testCase'));
+  assert.ok(!response.body.warnings.some((w) => /No negative/.test(w)));
+});
+
+test('regenerate needs the case to replace', async () => {
+  const ai = fakeAiService({});
+  const response = await request(createApp({ aiService: ai })).post('/api/test-cases/regenerate').send(OPTIONS);
+  assert.equal(response.status, 400);
+  assert.equal(ai.calls.length, 0);
+});
+
+test('a schema the API finds too large is retried with the schema in the prompt', async () => {
+  const calls = [];
+  const ai = {
+    async askClaude(options) {
+      calls.push(options);
+      if (options.jsonSchema) throw new AppError(502, 'The AI service returned an error.', '400 The compiled grammar is too large');
+      return { text: '```json\n' + JSON.stringify(cloneSample()) + '\n```', model: 'm', stopReason: 'end_turn', usage: {}, estimatedCostUsd: 0 };
+    },
+  };
+  const response = await request(createApp({ aiService: ai })).post('/api/test-cases/generate').send(OPTIONS);
+  assert.equal(response.status, 200);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].system, /must match this JSON schema/);
+  assert.equal(response.body.result.testCases.length, 3);
+});

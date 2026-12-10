@@ -33,11 +33,18 @@ function toAppError(err) {
   if (err instanceof Anthropic.RateLimitError) {
     return new AppError(429, 'The AI service is busy or the spend limit was reached. Please wait a minute and try again.', err.message);
   }
+  if (err instanceof Anthropic.APIConnectionTimeoutError) {
+    return new AppError(504, 'The AI service took too long to answer. Please try again.', err.message);
+  }
   if (err instanceof Anthropic.APIConnectionError) {
     return new AppError(503, 'Could not reach the AI service. Check your internet connection.', err.message);
   }
   if (err instanceof Anthropic.APIError) {
     return new AppError(502, 'The AI service returned an error. Please try again.', `${err.status} ${err.message}`);
+  }
+  // Errors the SDK raises itself, before or while sending (for example a request it refuses to send).
+  if (err instanceof Anthropic.AnthropicError) {
+    return new AppError(502, 'The AI request could not be sent. Please try again, and contact the developer if it keeps happening.', err.message);
   }
   return new AppError(500, 'Unexpected error while calling the AI service.', err?.message);
 }
@@ -49,15 +56,18 @@ function toAppError(err) {
  * @param {string} options.userMessage The user prompt: the tester's text.
  * @param {'low'|'medium'|'high'} [options.effort] How hard Claude should think.
  * @param {object} [options.jsonSchema] If given, Claude must answer with JSON matching it.
+ * @param {number} [options.maxTokens] Longest answer allowed. Defaults to the configured limit.
  * @param {object} [options.client]    Only used by tests to pass a fake SDK client.
  */
-export async function askClaude({ system, userMessage, effort = 'medium', jsonSchema, client }) {
+export async function askClaude({ system, userMessage, effort = 'medium', jsonSchema, maxTokens, client }) {
   try {
     const anthropic = client ?? getSdkClient();
 
-    const response = await anthropic.beta.messages.create({
+    // Streaming lets long answers (such as a whole document's analysis) run past the
+    // SDK's 10-minute limit for normal requests. We still wait for the full answer.
+    const response = await anthropic.beta.messages.stream({
       model: config.claude.model,
-      max_tokens: config.claude.maxTokens,
+      max_tokens: maxTokens ?? config.claude.maxTokens,
       system,
       messages: [{ role: 'user', content: userMessage }],
       output_config: jsonSchema
@@ -67,7 +77,7 @@ export async function askClaude({ system, userMessage, effort = 'medium', jsonSc
       // on a suitable fallback model inside the same call.
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-    });
+    }).finalMessage();
 
     if (response.stop_reason === 'refusal') {
       throw new AppError(422, 'The AI declined to answer this request. Try rephrasing it.', response.stop_details?.explanation);

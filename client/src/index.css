@@ -1,103 +1,121 @@
+/* Design tokens: colors, spacing, radius and type for the light and dark themes.
+   The theme is set on <html data-theme="light|dark"> by utils/theme.js before the app renders. */
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  /* Surfaces and text */
+  --bg: #F7F7FB;
+  --side: #FFFFFF;
+  --card: #FFFFFF;
+  --line: #E5E6F0;
+  --field-border: #8C90A8;
+  --text: #161A2E;
+  --muted: #585E78;
+  --soft: #F1F1F8;
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  /* Brand */
+  --accent: #5442D6;
+  --accentsoft: #EFECFD;
+  --primary: #5B47E0;
+  --primary-hover: #4A37C9;
+  --on-primary: #FFFFFF;
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
+  /* Tones for icons, badges and states */
+  --blue: #1D5FD1;    --bluesoft: #E8F0FD;
+  --violet: #6A3FD4;  --violetsoft: #F1EBFD;
+  --teal: #0B6E75;    --tealsoft: #E3F4F4;
+  --orange: #A84A08;  --orangesoft: #FCEFE3;
+  --good: #067647;    --goodsoft: #E6F6EE;
+  --bad: #B42318;     --badsoft: #FDECEA;
+
+  --shadow: 0 1px 2px rgba(22, 26, 46, .05), 0 4px 14px rgba(22, 26, 46, .04);
+
+  /* Spacing scale (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radius scale */
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+
+  /* Type */
+  --sans: Inter, system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --text-xs: 11.5px;
+  --text-sm: 12.5px;
+  --text-md: 13.5px;
+  --text-lg: 15px;
+  --text-xl: 22px;
+
+  color-scheme: light;
+  font: 400 14px/1.45 var(--sans);
   color: var(--text);
   background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
+:root[data-theme='dark'] {
+  --bg: #0B0F22;
+  --side: #0F1329;
+  --card: #171B2D;
+  --line: #2A2F48;
+  --text: #ECEDF7;
+  --muted: #A5AAC4;
+  --soft: #20253B;
 
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
+  --accent: #B7AAFF;
+  --accentsoft: #2A2456;
+  --primary: #6C55E8;
+  --primary-hover: #7C67F0;
 
-body {
-  margin: 0;
-}
+  --blue: #8AB8FF;    --bluesoft: #1B2A4D;
+  --violet: #C0A6FF;  --violetsoft: #2C2153;
+  --teal: #6FD6DA;    --tealsoft: #123338;
+  --orange: #FFB070;  --orangesoft: #3D2718;
+  --good: #5BDBA0;    --goodsoft: #133529;
+  --bad: #FF9C93;     --badsoft: #42201F;
 
-#root {
-  min-height: 100svh;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+
+  color-scheme: dark;
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
+*, *::before, *::after { box-sizing: border-box; }
+
+body { margin: 0; }
+
+#root { min-height: 100svh; }
+
+h1, h2, h3, h4 { color: var(--text); letter-spacing: -0.01em; }
+
+p { margin: 0; }
+
+button, input, select, textarea { font-family: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
+[hidden] { display: none !important; }
 
 code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+  font-family: var(--mono);
+  font-size: 0.92em;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
 }

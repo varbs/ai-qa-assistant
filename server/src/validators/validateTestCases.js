@@ -8,7 +8,7 @@ const VAGUE_EXPECTED = /\b(works? (correctly|properly|fine)|as expected|should w
  * Checks generated test cases. Returns a list of warnings for the tester.
  * Throws an AppError when the answer can't be shown at all.
  */
-export function validateTestCases(result, requirementText) {
+export function validateTestCases(result, requirementText, { categories } = {}) {
   if (!result || !Array.isArray(result.testCases)) {
     throw new AppError(502, 'The AI returned test cases in an unexpected format. Please try again.', 'testCases is not a list');
   }
@@ -50,7 +50,7 @@ export function validateTestCases(result, requirementText) {
 
   // Coverage: a good set almost always has negative tests.
   const typesUsed = new Set(result.testCases.map((tc) => tc.type));
-  if (!typesUsed.has('Negative')) {
+  if (!typesUsed.has('Negative') && (!categories || categories.includes('Negative'))) {
     warnings.push('No negative test cases were generated. Consider what should happen with invalid input.');
   }
 
@@ -66,4 +66,74 @@ export function countByType(testCases) {
   const counts = Object.fromEntries(TEST_TYPES.map((type) => [type, 0]));
   for (const tc of testCases) counts[tc.type] = (counts[tc.type] ?? 0) + 1;
   return counts;
+}
+const ID_PATTERN = /^TC-(\d+)$/;
+
+/** Fills fields an older or sloppy answer left out, so the page can rely on them. */
+export function normalizeTestCase(tc) {
+  const list = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string' && v.trim()) : []);
+  return {
+    ...tc,
+    type: TEST_TYPES.includes(tc.type) ? tc.type : 'Edge',
+    priority: ['High', 'Medium', 'Low'].includes(tc.priority) ? tc.priority : 'Medium',
+    preconditions: list(tc.preconditions),
+    testData: list(tc.testData),
+    steps: list(tc.steps),
+    basedOnAssumption: tc.basedOnAssumption === true,
+    assumption: typeof tc.assumption === 'string' ? tc.assumption : '',
+    requirementIds: list(tc.requirementIds),
+    criteriaIds: list(tc.criteriaIds),
+  };
+}
+
+function idNumber(id) {
+  const match = ID_PATTERN.exec(id ?? '');
+  return match ? Number(match[1]) : 0;
+}
+
+/** The first free id after the existing ones, such as TC-013. */
+export function nextFreeId(existingIds) {
+  const highest = Math.max(0, ...existingIds.map(idNumber));
+  return `TC-${String(highest + 1).padStart(3, '0')}`;
+}
+
+/**
+ * Gives every new case an id that no existing or other new case uses.
+ * Returns warnings for renumbered cases and for scenarios that repeat an existing one.
+ */
+export function assignUniqueIds(testCases, existingCases = []) {
+  const warnings = [];
+  const used = new Set(existingCases.map((c) => c.id));
+  const existingScenarios = new Map(existingCases.map((c) => [normalize(c.scenario), c.id]));
+
+  for (const tc of testCases) {
+    if (!ID_PATTERN.test(tc.id ?? '') || used.has(tc.id)) {
+      const old = tc.id;
+      tc.id = nextFreeId([...used]);
+      if (old) warnings.push(`${old} was already used, so this new case is now ${tc.id}.`);
+    }
+    used.add(tc.id);
+    const twin = existingScenarios.get(normalize(tc.scenario));
+    if (twin) warnings.push(`${tc.id}: has the same scenario as ${twin}. Delete one of them if they test the same thing.`);
+  }
+  return warnings;
+}
+
+/**
+ * Keeps only requirement and criteria ids that really appear in the tester's text,
+ * so a case can never be linked to a requirement that does not exist.
+ */
+export function checkTraceIds(testCases, sourceText) {
+  const warnings = [];
+  const known = (id) => new RegExp(`(^|[^A-Za-z0-9-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`).test(sourceText);
+  for (const tc of testCases) {
+    for (const field of ['requirementIds', 'criteriaIds']) {
+      const unknown = tc[field].filter((id) => !known(id));
+      if (unknown.length) {
+        tc[field] = tc[field].filter(known);
+        warnings.push(`${tc.id}: removed link${unknown.length === 1 ? '' : 's'} to ${unknown.join(', ')}, which ${unknown.length === 1 ? 'is' : 'are'} not in your text.`);
+      }
+    }
+  }
+  return warnings;
 }

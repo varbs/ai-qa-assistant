@@ -9,9 +9,9 @@ function fakeSdk(response) {
     requests,
     beta: {
       messages: {
-        async create(params) {
+        stream(params) {
           requests.push(params);
-          return response;
+          return { finalMessage: async () => response };
         },
       },
     },

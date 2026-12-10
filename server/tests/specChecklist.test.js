@@ -88,9 +88,9 @@ test('a request body over 100 kB is rejected with 413', async () => {
   assert.match(response.body.error, /too large/);
 });
 
-// A fake SDK whose create() always throws the given error.
+// A fake SDK whose stream() always fails with the given error.
 function throwingSdk(error) {
-  return { beta: { messages: { async create() { throw error; } } } };
+  return { beta: { messages: { stream() { return { finalMessage: async () => { throw error; } }; } } } };
 }
 
 test('provider errors become safe messages with the right status', async () => {

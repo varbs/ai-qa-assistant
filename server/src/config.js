@@ -10,6 +10,14 @@ export const config = {
   },
   // Longest text a user may send us, in characters.
   maxInputChars: 10000,
+  // Uploaded requirement documents. Files are kept in memory only and never saved.
+  documents: {
+    maxFileBytes: 10 * 1024 * 1024, // 10 MB
+    // Most extracted text we send to Claude in one analysis (about 15,000 tokens).
+    maxChars: 60000,
+    // A whole document needs a longer answer than one pasted requirement.
+    maxOutputTokens: Number(process.env.CLAUDE_DOCUMENT_MAX_TOKENS) || 32000,
+  },
 };
 
 // US$ per 1 million tokens. Check https://claude.com/pricing for current prices.

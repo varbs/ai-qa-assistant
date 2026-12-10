@@ -6,9 +6,18 @@ import { createRequirementsRouter } from './routes/requirements.js';
 import { createTestCasesRouter } from './routes/testCases.js';
 import { createTestCaseReviewRouter } from './routes/testCaseReview.js';
 import { createBugReportsRouter } from './routes/bugReports.js';
+import { createDocumentsRouter, documentUploadErrors } from './routes/documents.js';
+import { createTestCaseFilesRouter } from './routes/testCaseFiles.js';
 
-export function createApp({ aiService = claudeService } = {}) {
+export function createApp({ aiService = claudeService, documentLoaders, fetchImpl, googleLimits } = {}) {
   const app = express();
+
+  // Document upload and analysis read their own, bigger bodies, so they come
+  // before the small JSON limit below. Other /api/requirements routes fall through.
+  app.use('/api/requirements', createDocumentsRouter(aiService, { loaders: documentLoaders, fetchImpl, googleLimits }));
+  app.use('/api/requirements', documentUploadErrors);
+  app.use('/api/test-cases', createTestCaseFilesRouter({ loaders: documentLoaders }));
+  app.use('/api/test-cases', documentUploadErrors);
 
   // Lets Express read JSON request bodies.
   // The limit stops someone from sending a huge body to our server.
