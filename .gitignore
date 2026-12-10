@@ -1,0 +1,15 @@
+# Dependencies (re-created by npm install)
+node_modules/
+
+# Secrets: NEVER commit these
+.env
+.env.*
+!.env.example
+
+# Build output and logs
+dist/
+*.log
+
+# Editor / OS files
+.DS_Store
+.vscode/

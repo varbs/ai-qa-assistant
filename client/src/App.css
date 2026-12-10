@@ -1,0 +1,22 @@
+.setup-check {
+  max-width: 640px;
+  margin: 4rem auto;
+  padding: 0 1rem;
+  font-family: system-ui, sans-serif;
+  text-align: left;
+}
+
+.status {
+  padding: 1rem;
+  border-radius: 8px;
+}
+
+.status-ok {
+  background: #e7f6ec;
+  border: 1px solid #34a853;
+}
+
+.status-error {
+  background: #fdecea;
+  border: 1px solid #d93025;
+}

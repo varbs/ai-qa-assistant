@@ -1,15 +1,17 @@
 import express from 'express';
 import healthRouter from './routes/health.js';
+import { createAiRouter } from './routes/ai.js';
+import * as claudeService from './services/claudeClient.js';
 
-export function createApp() {
+export function createApp({ aiService = claudeService } = {}) {
   const app = express();
 
-  // Lets Express read JSON request bodies (we need this from Phase 2 on).
+  // Lets Express read JSON request bodies.
   // The limit stops someone from sending a huge body to our server.
   app.use(express.json({ limit: '100kb' }));
 
-  // Every URL that starts with /api/health is handled by healthRouter.
   app.use('/api/health', healthRouter);
+  app.use('/api/ai', createAiRouter(aiService));
 
   // Any other /api URL that no route handled: reply with a clear 404 in JSON.
   app.use('/api', (req, res) => {
@@ -20,6 +22,21 @@ export function createApp() {
   // It must have 4 parameters (err, req, res, next) so Express knows it is an error
   // handler. We do not use the last one, so it is named _next.
   app.use((err, req, res, _next) => {
+    // Errors from express.json(): broken JSON or a body that is too big.
+    if (err.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: 'The request body is not valid JSON.' });
+    }
+    if (err.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'The request body is too large.' });
+    }
+
+    // Our own errors carry a status and a message that is safe to show.
+    if (err.statusCode) {
+      if (err.statusCode >= 500) console.error(`[error] ${err.publicMessage} | ${err.details ?? ''}`);
+      return res.status(err.statusCode).json({ error: err.publicMessage });
+    }
+
+    // Anything else is a bug: log it, but never send internal details to the browser.
     console.error(err);
     res.status(500).json({ error: 'Something went wrong on the server.' });
   });
