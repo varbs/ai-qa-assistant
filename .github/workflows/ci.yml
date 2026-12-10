@@ -1,0 +1,30 @@
+# Runs on every push and pull request on GitHub. It never calls the Claude API:
+# all tests use a fake AI, so no API key is needed and nothing costs money.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+      - name: Install
+        run: |
+          npm ci --prefix server
+          npm ci --prefix client
+      - name: Lint
+        run: npm run lint
+      - name: Build the frontend
+        run: npm run build
+      - name: Test (server, then client; the server tests also scan the build for API keys)
+        run: npm test

@@ -64,6 +64,8 @@
 .status { padding: 0.8rem 1rem; border-radius: 8px; margin: 1rem 0; }
 .status-error { background: #fdecea; border: 1px solid #d93025; }
 .status-warning { background: #fff8e1; border: 1px solid #f4b400; }
+/* These boxes have light backgrounds, so their text must stay dark even in dark mode (Phase 8 fix). */
+.status, .review-note { color: #1f2937; }
 
 .review-note {
   background: #eef2ff; border-left: 4px solid #4f46e5; padding: 0.6rem 0.8rem; margin-top: 1.5rem;
