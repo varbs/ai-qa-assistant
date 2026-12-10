@@ -44,3 +44,36 @@
 .risk-high { background: #fdecea; color: #b3261e; }
 .risk-medium { background: #fff8e1; color: #8a6d00; }
 .risk-low { background: #e7f6ec; color: #1e7e34; }
+
+/* Phase 4: tabs and test case cards */
+.tabs { display: flex; gap: 0.5rem; border-bottom: 1px solid #ddd; margin-bottom: 1rem; }
+.tab { background: none; border: none; padding: 0.6rem 1rem; cursor: pointer; font: inherit; color: #555; border-bottom: 3px solid transparent; }
+.tab-active { color: #4f46e5; border-bottom-color: #4f46e5; font-weight: 600; }
+
+.counts .badge { margin-right: 0.3rem; }
+.badge-warn { background: #fff8e1; color: #8a6d00; }
+
+.tc-card { border: 1px solid #ddd; border-radius: 8px; padding: 0.8rem 1rem; margin: 0.8rem 0; }
+.tc-unclear { border-left: 4px solid #f4b400; }
+.tc-card h4 { margin: 0.6rem 0 0.2rem; font-size: 0.9rem; }
+.tc-card p, .tc-card ul, .tc-card ol { margin: 0.2rem 0; }
+.tc-tags { margin-top: 0.4rem; display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.tc-technique { font-size: 0.8rem; color: #666; }
+.tc-note { color: #8a6d00; font-weight: 600; }
+.tc-source { font-size: 0.85rem; color: #666; margin-top: 0.5rem; }
+
+/* Phase 5: review verdict and severity */
+.verdict-approved { background: #e7f6ec; color: #1e7e34; }
+.verdict-approved-with-changes { background: #fff8e1; color: #8a6d00; }
+.verdict-rework-needed { background: #fdecea; color: #b3261e; }
+.severity-major { background: #fdecea; color: #b3261e; }
+.severity-minor { background: #fff8e1; color: #8a6d00; }
+.severity-suggestion { background: #eef2ff; color: #3730a3; }
+.results li q { margin-left: 0.3rem; }
+
+/* Phase 6: editable bug report */
+.bug-form { display: flex; flex-direction: column; gap: 0.3rem; margin-top: 1rem; }
+.bug-form label { font-weight: 600; margin-top: 0.6rem; }
+.bug-form input, .bug-form textarea, .bug-form select { font: inherit; padding: 0.5rem; border: 1px solid #ccc; border-radius: 6px; }
+.bug-suggestions { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
+.bug-suggestions > div { display: flex; flex-direction: column; gap: 0.3rem; }

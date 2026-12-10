@@ -4,6 +4,8 @@ import { createAiRouter } from './routes/ai.js';
 import * as claudeService from './services/claudeClient.js';
 import { createRequirementsRouter } from './routes/requirements.js';
 import { createTestCasesRouter } from './routes/testCases.js';
+import { createTestCaseReviewRouter } from './routes/testCaseReview.js';
+import { createBugReportsRouter } from './routes/bugReports.js';
 
 export function createApp({ aiService = claudeService } = {}) {
   const app = express();
@@ -16,6 +18,8 @@ export function createApp({ aiService = claudeService } = {}) {
   app.use('/api/ai', createAiRouter(aiService));
   app.use('/api/requirements', createRequirementsRouter(aiService));
   app.use('/api/test-cases', createTestCasesRouter(aiService));
+  app.use('/api/test-cases', createTestCaseReviewRouter(aiService));
+  app.use('/api/bug-reports', createBugReportsRouter(aiService));
 
   // Any other /api URL that no route handled: reply with a clear 404 in JSON.
   app.use('/api', (req, res) => {
