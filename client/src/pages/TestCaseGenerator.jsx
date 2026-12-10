@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { postJson } from '../api/client.js'
+import ResultActions from '../components/ResultActions.jsx'
+import { testCasesToMarkdown, testCasesToCsv } from '../utils/exporters.js'
 
 const MAX_CHARS = 10000
 
@@ -76,6 +78,12 @@ function TestCaseResult({ result }) {
       <p className="review-note">
         AI-generated draft. Review every test case before using it. None of these cases has been run.
       </p>
+      <ResultActions
+        baseName="test-cases"
+        markdown={testCasesToMarkdown(data)}
+        csv={testCasesToCsv(data.testCases)}
+        data={data}
+      />
 
       {warnings.length > 0 && (
         <div className="status status-warning">

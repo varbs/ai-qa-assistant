@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { postJson } from '../api/client.js'
+import ResultActions from '../components/ResultActions.jsx'
+import { analysisToMarkdown } from '../utils/exporters.js'
 
 const MAX_CHARS = 10000
 
@@ -74,6 +76,7 @@ function AnalysisResult({ result }) {
       <p className="review-note">
         AI-generated draft. Review every item before using it. Nothing here has been tested or verified.
       </p>
+      <ResultActions baseName="requirement-analysis" markdown={analysisToMarkdown(analysis)} data={analysis} />
 
       {warnings.length > 0 && (
         <div className="status status-warning">

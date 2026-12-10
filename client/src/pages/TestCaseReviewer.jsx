@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { postJson } from '../api/client.js'
+import ResultActions from '../components/ResultActions.jsx'
+import { reviewToMarkdown } from '../utils/exporters.js'
 
 const MAX_TEST_CASE_CHARS = 20000
 const MAX_REQUIREMENT_CHARS = 10000
@@ -79,6 +81,7 @@ function ReviewResult({ result }) {
       <p className="review-note">
         AI-generated review. Check every finding before changing your test cases. Nothing has been run.
       </p>
+      <ResultActions baseName="test-case-review" markdown={reviewToMarkdown(review, coverageAssessed)} data={review} />
 
       {warnings.length > 0 && (
         <div className="status status-warning">

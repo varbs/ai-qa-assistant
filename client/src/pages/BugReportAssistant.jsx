@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { postJson } from '../api/client.js'
+import ResultActions from '../components/ResultActions.jsx'
+import { bugReportToMarkdown } from '../utils/exporters.js'
 
 const MAX_NOTES_CHARS = 10000
 const MAX_ENVIRONMENT_CHARS = 2000
@@ -30,7 +32,7 @@ export default function BugReportAssistant() {
   }
 
   return (
-    <section>
+    <section className="page">
       <h1>Bug Report Assistant</h1>
       <p className="hint">Describe a bug you saw. The AI turns your notes into a bug report and asks about anything that is missing. It never adds details you did not give.</p>
 
@@ -180,6 +182,9 @@ function BugReportResult({ result }) {
           />
         </div>
       </div>
+
+      <h2>Copy or export your edited report</h2>
+      <ResultActions baseName="bug-report" markdown={bugReportToMarkdown(report)} data={report} />
 
       {report.assumptions.length > 0 && (
         <>
