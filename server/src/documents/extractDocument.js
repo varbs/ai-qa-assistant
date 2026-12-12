@@ -1,4 +1,5 @@
 import { AppError } from '../utils/AppError.js';
+import { readWorkbook, sheetsToBlocks } from './xlsx.js';
 import { parseTextDocument, blockText } from './structure.js';
 import { htmlToBlocks } from './htmlToBlocks.js';
 
@@ -160,6 +161,18 @@ async function extractDocx(buffer, loaders) {
   return htmlToBlocks(html);
 }
 
+// ---------- Excel ----------
+
+// The same reader as Google Sheets: one heading per tab, one block per row, with cell references.
+function extractWorkbook(buffer) {
+  try {
+    return sheetsToBlocks(readWorkbook(buffer));
+  } catch (err) {
+    if (err instanceof AppError && err.statusCode !== 422) throw err;
+    throw new AppError(422, 'This Excel file could not be opened. It may be damaged, or it may be an older .xls file.', err?.details ?? err?.message);
+  }
+}
+
 // ---------- All formats ----------
 
 /** Returns the document's blocks in order. Throws an AppError the tester can act on. */
@@ -168,6 +181,7 @@ export async function extractDocument({ format, buffer, text }, { loaders = defa
   if (format === 'txt' || format === 'md') blocks = parseTextDocument(text);
   else if (format === 'pdf') blocks = await extractPdf(buffer, loaders);
   else if (format === 'docx') blocks = await extractDocx(buffer, loaders);
+  else if (format === 'xlsx') blocks = extractWorkbook(buffer);
   else throw new AppError(415, 'This file type is not supported.');
 
   blocks = blocks.filter((block) => blockText(block).trim() !== '');

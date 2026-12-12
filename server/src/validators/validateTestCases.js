@@ -83,7 +83,43 @@ export function normalizeTestCase(tc) {
     assumption: typeof tc.assumption === 'string' ? tc.assumption : '',
     requirementIds: list(tc.requirementIds),
     criteriaIds: list(tc.criteriaIds),
+    scenarioId: typeof tc.scenarioId === 'string' ? tc.scenarioId.trim() : '',
+    automatedChecks: list(tc.automatedChecks),
+    humanValidation: list(tc.humanValidation),
   };
+}
+
+/**
+ * Tags cases written from Automation Assessment scenarios. The approach, level and
+ * feasibility come from the scenario (and the tester's override), never from the AI.
+ */
+export function applyScenarioTags(testCases, scenarios) {
+  if (!scenarios.length) return [];
+  const byId = new Map(scenarios.map((s) => [s.id, s]));
+  const warnings = [];
+  for (const tc of testCases) {
+    const scenario = byId.get(tc.scenarioId);
+    if (!scenario) {
+      if (tc.scenarioId) warnings.push(`${tc.id}: scenario ${tc.scenarioId} was not one of the selected scenarios.`);
+      tc.scenarioId = '';
+      continue;
+    }
+    tc.testingApproach = scenario.approach;
+    tc.automationLevel = scenario.level;
+    tc.feasibility = scenario.feasibility;
+    tc.automationCandidate = scenario.approach !== 'Manual';
+    tc.requirementIds = [...new Set([...tc.requirementIds, ...scenario.requirementRefs.filter((r) => /(^|-)FR-/.test(r))])];
+    tc.criteriaIds = [...new Set([...tc.criteriaIds, ...scenario.requirementRefs.filter((r) => /(^|-)AC-/.test(r))])];
+    if (scenario.approach === 'Automation') tc.humanValidation = [];
+    if (scenario.approach === 'Manual') tc.automatedChecks = [];
+    if (scenario.approach === 'Hybrid' && (!tc.automatedChecks.length || !tc.humanValidation.length)) {
+      warnings.push(`${tc.id}: a hybrid case needs both automated checks and human validation. Add the missing part.`);
+    }
+  }
+  const covered = new Set(testCases.map((tc) => tc.scenarioId));
+  const missing = scenarios.filter((s) => !covered.has(s.id)).map((s) => s.id);
+  if (missing.length) warnings.push(`No test case came back for ${missing.join(', ')}.`);
+  return warnings;
 }
 
 function idNumber(id) {

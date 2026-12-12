@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { postJson } from '../../api/client.js'
+import AutomationAssessment from './AutomationAssessment.jsx'
+import { AnalyzerLayout } from './analyzerLayout.js'
 import ResultActions from '../ResultActions.jsx'
 import Icon from '../Icon.jsx'
 import Tabs from '../Tabs.jsx'
@@ -8,13 +11,50 @@ import { blockText } from '../../utils/documentFormat.js'
 
 /**
  * Structured results of an analysis, for an uploaded document or pasted text:
- * summary cards, six tabs, source references, requirement selection and actions.
+ * summary cards, five tabs (with the Automation Assessment), source references,
+ * requirement selection and actions.
  */
 export default function DocumentAnalysisResult({ result, onGenerateTestCases, onAnalyzeAgain, analyzing }) {
   const { analysis, flags, warnings, meta, source: document } = result
   const [tab, setTab] = useState('overview')
   const [selected, setSelected] = useState([])
   const [handoffError, setHandoffError] = useState('')
+  const [assessment, setAssessment] = useState({ status: 'idle', data: null, warnings: [], error: '', overrides: {}, selected: [] })
+  const { inputHidden, setInputHidden } = useContext(AnalyzerLayout)
+
+  // Leaving this result (a new analysis, or another input tab) brings the input back.
+  useEffect(() => () => setInputHidden(false), [setInputHidden])
+
+  // Runs once, the first time the tab opens; a failed run can be retried. Your analysis is never changed.
+  async function runAssessment() {
+    setAssessment((s) => ({ ...s, status: 'loading', error: '' }))
+    try {
+      const data = await postJson('/api/requirements/assess-automation', {
+        fileName: document.fileName, blocks: document.blocks, analysis,
+      }, { timeoutMs: 5 * 60 * 1000 })
+      setAssessment({ status: 'done', data: data.assessment, warnings: data.warnings, error: '', overrides: {}, selected: [] })
+    } catch (err) {
+      setAssessment((s) => ({ ...s, status: 'error', error: err.message }))
+    }
+  }
+
+  function changeTab(next) {
+    setTab(next)
+    setInputHidden(next === 'assessment')
+    if (next === 'assessment' && assessment.status === 'idle') runAssessment()
+  }
+
+  // "View Original Requirement": opens the Requirements tab at that requirement (or criterion).
+  function viewRequirement(id) {
+    const target = /(^|-)AC-/.test(id) ? 'criteria' : 'requirements'
+    changeTab(target)
+    // After the drawer has closed and handed focus back, move it to the requirement.
+    setTimeout(() => {
+      const node = window.document.getElementById(`item-${id}`)
+      node?.scrollIntoView({ block: 'center' })
+      node?.focus()
+    }, 50)
+  }
 
   const blocksById = useMemo(() => new Map(document.blocks.map((b) => [b.id, b])), [document.blocks])
   const requirementIds = analysis.functional_requirements.map((r) => r.id)
@@ -38,11 +78,10 @@ export default function DocumentAnalysisResult({ result, onGenerateTestCases, on
   const conflicts = analysis.ambiguities.filter((a) => a.type === 'conflict')
   const tabs = [
     { key: 'overview', label: 'Overview' },
-    { key: 'features', label: 'Features', count: analysis.features.length },
-    { key: 'requirements', label: 'Functional Requirements', count: analysis.functional_requirements.length },
+    { key: 'requirements', label: 'Requirements', count: analysis.functional_requirements.length },
     { key: 'criteria', label: 'Acceptance Criteria', count: analysis.acceptance_criteria.length },
-    { key: 'gaps', label: 'Ambiguities and Gaps', count: analysis.ambiguities.length + analysis.missing_information.length },
-    { key: 'risks', label: 'Risk Assessment', count: analysis.risks.length },
+    { key: 'assessment', label: 'Automation Assessment', count: assessment.data?.scenarios.length },
+    { key: 'gaps', label: 'Risks & Gaps', count: analysis.ambiguities.length + analysis.missing_information.length + analysis.risks.length },
   ]
   const panel = (key, children) => (
     <div role="tabpanel" id={`results-panel-${key}`} aria-labelledby={`results-tab-${key}`} hidden={tab !== key} className="card result-panel">
@@ -89,11 +128,11 @@ export default function DocumentAnalysisResult({ result, onGenerateTestCases, on
           note={`${analysis.missing_information.length} missing details`} tone="orange" />
       </div>
 
-      <Tabs tabs={tabs} value={tab} onChange={setTab} idPrefix="results" label="Analysis results" variant="line" />
+      <Tabs tabs={tabs} value={tab} onChange={changeTab} idPrefix="results" label="Analysis results" variant="line" />
 
-      {panel('overview', <Overview analysis={analysis} conflicts={conflicts} onShowGaps={() => setTab('gaps')} />)}
-
-      {panel('features', <>
+      {panel('overview', <>
+        <Overview analysis={analysis} conflicts={conflicts} onShowGaps={() => changeTab('gaps')} />
+        <h3>Features</h3>
         <ItemList items={analysis.features} empty="No features were identified." render={(f) => (
           <>
             <ItemHead id={f.id} title={f.name}>{f.group && <span className="badge badge-blue">{f.group}</span>}{flagged(f.id)}</ItemHead>
@@ -102,6 +141,20 @@ export default function DocumentAnalysisResult({ result, onGenerateTestCases, on
           </>
         )} />
       </>)}
+
+      {panel('assessment', (
+        <AutomationAssessment
+          state={assessment}
+          setState={setAssessment}
+          onRun={runAssessment}
+          analysis={analysis}
+          fileName={document.fileName}
+          onGenerateTestCases={onGenerateTestCases}
+          onViewRequirement={viewRequirement}
+          inputHidden={inputHidden}
+          onToggleInput={() => setInputHidden(!inputHidden)}
+        />
+      ))}
 
       {panel('requirements', <>
         <RequirementSelection
@@ -115,7 +168,7 @@ export default function DocumentAnalysisResult({ result, onGenerateTestCases, on
       </>)}
 
       {panel('criteria', <>
-        <ItemList items={analysis.acceptance_criteria} empty="No acceptance criteria were found." render={(c) => (
+        <ItemList items={analysis.acceptance_criteria} anchor empty="No acceptance criteria were found." render={(c) => (
           <>
             <ItemHead id={c.id} title={c.requirement_id ? `For ${c.requirement_id}` : 'Not linked to a requirement'}>
               {c.origin === 'ai_suggested'
@@ -136,6 +189,19 @@ export default function DocumentAnalysisResult({ result, onGenerateTestCases, on
       </>)}
 
       {panel('gaps', <>
+        <h3>Risks</h3>
+        <ItemList items={analysis.risks} empty="No risks were identified." render={(r) => (
+          <>
+            <ItemHead id={r.id} title={r.description}>
+              <span className={`risk risk-${r.level.toLowerCase()}`}>{r.level}</span>{flagged(r.id)}
+            </ItemHead>
+            <p><span className="hint">Testing focus:</span> {r.testing_focus}</p>
+            <Details>
+              <p><span className="hint">Impact:</span> {r.impact}</p>
+              {r.related_ids.length > 0 && <p className="hint">Related: {r.related_ids.join(', ')}</p>}
+            </Details>
+          </>
+        )} />
         <h3>Ambiguities</h3>
         <ItemList items={analysis.ambiguities} empty="No ambiguities were found." render={(a) => (
           <>
@@ -162,22 +228,7 @@ export default function DocumentAnalysisResult({ result, onGenerateTestCases, on
         )} />
       </>)}
 
-      {panel('risks', <>
-        <ItemList items={analysis.risks} empty="No risks were identified." render={(r) => (
-          <>
-            <ItemHead id={r.id} title={r.description}>
-              <span className={`risk risk-${r.level.toLowerCase()}`}>{r.level}</span>{flagged(r.id)}
-            </ItemHead>
-            <p><span className="hint">Testing focus:</span> {r.testing_focus}</p>
-            <Details>
-              <p><span className="hint">Impact:</span> {r.impact}</p>
-              {r.related_ids.length > 0 && <p className="hint">Related: {r.related_ids.join(', ')}</p>}
-            </Details>
-          </>
-        )} />
-      </>)}
-
-      <div className="generate-bar" role="region" aria-label="Generate test cases">
+      <div hidden={tab === 'assessment'} className="generate-bar" role="region" aria-label="Generate test cases">
         <span>
           <strong>{selected.length}</strong> of {requirementIds.length} requirements selected
         </span>
@@ -195,7 +246,7 @@ export default function DocumentAnalysisResult({ result, onGenerateTestCases, on
   )
 }
 
-function Metric({ label, value, note, tone }) {
+export function Metric({ label, value, note, tone }) {
   return (
     <div className={`card metric tone-${tone}`}>
       <span className="metric-label">{label}</span>
@@ -205,7 +256,7 @@ function Metric({ label, value, note, tone }) {
   )
 }
 
-function Overview({ analysis, conflicts, onShowGaps }) {
+export function Overview({ analysis, conflicts, onShowGaps }) {
   const summary = analysis.document_summary
   const readinessTone = { Ready: 'badge-good', 'Ready with questions': 'badge-warn', 'Not ready': 'badge-bad' }[analysis.readiness]
   return (
@@ -228,7 +279,7 @@ function Overview({ analysis, conflicts, onShowGaps }) {
         <div className="status status-warning">
           <strong>{conflicts.length} conflict{conflicts.length === 1 ? '' : 's'} found.</strong>{' '}
           {conflicts[0].description} The AI has not picked a side.{' '}
-          <button type="button" className="link-btn" onClick={onShowGaps}>See Ambiguities and Gaps</button>
+          <button type="button" className="link-btn" onClick={onShowGaps}>See Risks &amp; Gaps</button>
         </div>
       )}
 
@@ -244,7 +295,7 @@ function Overview({ analysis, conflicts, onShowGaps }) {
 }
 
 // More about one finding, closed until you open it.
-function Details({ children }) {
+export function Details({ children }) {
   return (
     <details className="source">
       <summary>Details</summary>
@@ -253,12 +304,17 @@ function Details({ children }) {
   )
 }
 
-function ItemList({ items, render, empty }) {
+// anchor: each item gets an id so "View Original Requirement" can jump to it.
+export function ItemList({ items, render, empty, anchor }) {
   if (items.length === 0) return <p className="empty">{empty}</p>
-  return <ul className="item-list">{items.map((item) => <li key={item.id} className="item">{render(item)}</li>)}</ul>
+  return (
+    <ul className="item-list">
+      {items.map((item) => <li key={item.id} className="item" {...(anchor && { id: `item-${item.id}`, tabIndex: -1 })}>{render(item)}</li>)}
+    </ul>
+  )
 }
 
-function ItemHead({ id, title, children }) {
+export function ItemHead({ id, title, children }) {
   return (
     <div className="item-head">
       <span className="item-id">{id}</span>
@@ -268,7 +324,7 @@ function ItemHead({ id, title, children }) {
   )
 }
 
-function Flags({ messages }) {
+export function Flags({ messages }) {
   if (!messages?.length) return null
   return (
     <span className="badge badge-bad" title={messages.join(' ')}>
@@ -279,7 +335,7 @@ function Flags({ messages }) {
 }
 
 // "Source: p.2 · Login". Opens to show the exact quote and the document text it came from.
-function SourceRef({ item, blocksById }) {
+export function SourceRef({ item, blocksById }) {
   const blocks = (item.source_blocks ?? []).map((id) => blocksById.get(id)).filter(Boolean)
   const label = item.source_ref || blocks.map((b) => b.ref).join('; ')
   if (!label && !item.source_quote) return <p className="source-none">No source: suggested by the AI</p>
@@ -332,7 +388,7 @@ function RequirementSelection({ analysis, selected, allIds, onToggle, renderSour
           </legend>
           <ul className="item-list">
             {group.items.map((r) => (
-              <li key={r.id} className="item item-selectable">
+              <li key={r.id} className="item item-selectable" id={`item-${r.id}`} tabIndex={-1}>
                 <input
                   type="checkbox"
                   id={`select-${r.id}`}

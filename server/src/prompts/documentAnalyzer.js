@@ -37,7 +37,7 @@ export const DOCUMENT_ANALYSIS_SCHEMA = {
     },
     features: listOf({ id: text, name: text, group: text, description: text, ...source }),
     functional_requirements: listOf({
-      id: text, title: text, description: text, feature_id: text, source_quote: text, ...source,
+      id: text, title: text, description: text, feature_id: text, category: text, priority: level, source_quote: text, ...source,
     }),
     acceptance_criteria: listOf({
       id: text,
@@ -105,7 +105,7 @@ page and section from the tag in source_ref (for example "p.2 · Login").
 What to return:
 - document_summary: the title (from the document, or "" if it has none), its main purpose, a short feature overview, and the key functional areas.
 - features: the features the document describes, grouped logically. One entry per feature. Do not add features the document does not describe.
-- functional_requirements: only behaviors the document explicitly states. Split statements joined by "and"/"or" into separate items. feature_id is the id of the feature it belongs to. source_quote is the exact words from the document.
+- functional_requirements: only behaviors the document explicitly states. Split statements joined by "and"/"or" into separate items. feature_id is the id of the feature it belongs to. category is a short functional area in one or two words (for example "Payment" or "Notifications"). priority is High, Medium or Low by business impact; use the document's own priority when it states one. source_quote is the exact words from the document.
 - acceptance_criteria: first, every criterion the document states, with origin "document" and an exact source_quote. Then, only where a requirement has no stated criteria, you may add suggestions with origin "ai_suggested", an empty source_quote and empty source_blocks. Use given/when/then where the criterion fits that form, otherwise leave them empty and use text.
 - ambiguities: unclear statements, missing business rules, conflicting requirements, incomplete workflows and undefined validation. When two statements conflict, list both in source_blocks and do not pick one. Give the reason clarification is needed and a question for the product owner.
 - missing_information: details a tester needs that the document does not give (validation rules, error handling, boundaries, permissions, failure scenarios). These are questions, not defects: never call them bugs or defects.

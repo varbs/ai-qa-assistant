@@ -29,7 +29,8 @@ export function buildTestCaseHandoff({ fileName, analysis, selectedIds }) {
     return [
       `${r.id}: ${r.title}`,
       feature && `Feature: ${feature.id} ${feature.name}`,
-      r.source_ref && `Source: ${r.source_ref}`,
+      (r.source_name || r.source_ref) && `Source: ${[r.source_name, r.source_ref].filter(Boolean).join(' · ')}`,
+      r.priority && `Priority: ${r.priority}`,
       r.description,
       r.source_quote && `Document text: "${r.source_quote}"`,
       criteria.length ? `Acceptance criteria:\n${criteria.map(criterionLine).join('\n')}` : 'Acceptance criteria: none stated in the document.',
@@ -51,7 +52,7 @@ export function buildTestCaseHandoff({ fileName, analysis, selectedIds }) {
   const featureIds = [...new Set(selected.map((r) => r.feature_id).filter(Boolean))]
   // Where each id is in the source, so every generated case can show it.
   const sourceRefs = Object.fromEntries(
-    [...selected, ...criteria].filter((item) => item.source_ref).map((item) => [item.id, item.source_ref]),
+    [...selected, ...criteria].filter((item) => item.source_ref).map((item) => [item.id, [item.source_name, item.source_ref].filter(Boolean).join(' · ')]),
   )
 
   return {

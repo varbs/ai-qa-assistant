@@ -18,11 +18,20 @@ const ENUMS = {
 
 const ITEM_FIELDS = {
   features: ['id', 'name', 'group', 'description', 'source_ref', 'source_blocks[]'],
-  functional_requirements: ['id', 'title', 'description', 'feature_id', 'source_quote', 'source_ref', 'source_blocks[]'],
+  functional_requirements: ['id', 'title', 'description', 'feature_id', 'category', 'priority', 'source_quote', 'source_ref', 'source_blocks[]'],
   acceptance_criteria: ['id', 'requirement_id', 'origin', 'text', 'given', 'when', 'then', 'source_quote', 'source_ref', 'source_blocks[]'],
   ambiguities: ['id', 'type', 'description', 'source_quote', 'why_clarification_needed', 'suggested_question', 'related_ids[]', 'source_ref', 'source_blocks[]'],
   missing_information: ['id', 'category', 'description', 'why_it_matters', 'suggested_question', 'related_ids[]'],
   risks: ['id', 'description', 'impact', 'level', 'testing_focus', 'related_ids[]'],
+};
+
+// Fields that mean something different on one list. A requirement's category is free text
+// (such as "Payment"), and its priority is optional: older answers have none.
+const FIELD_RULES = {
+  functional_requirements: {
+    category: { free: true, max: 60 },
+    priority: { values: ['High', 'Medium', 'Low'], optional: true },
+  },
 };
 
 const asText = (value) => (typeof value === 'string' ? value : value == null ? '' : String(value));
@@ -63,6 +72,15 @@ export function normalizeDocumentAnalysis(raw) {
       for (const key of keys) {
         if (key.endsWith('[]')) {
           clean[key.slice(0, -2)] = asTextList(item[key.slice(0, -2)]);
+        } else if (FIELD_RULES[field]?.[key]) {
+          const rule = FIELD_RULES[field][key];
+          const value = asText(item[key]).trim();
+          if (rule.free) clean[key] = value.slice(0, rule.max);
+          else if (rule.values.includes(value) || (rule.optional && value === '')) clean[key] = value;
+          else {
+            clean[key] = '';
+            fixes[asText(item.id)] = `"${value}" is not a valid ${key}; it is left empty.`;
+          }
         } else if (ENUMS[key]) {
           const { values, fallback } = ENUMS[key];
           const value = asText(item[key]);

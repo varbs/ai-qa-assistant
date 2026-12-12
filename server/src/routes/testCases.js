@@ -7,6 +7,8 @@ import {
   TEST_TYPES,
   DETAIL_LEVELS,
   CASE_FORMATS,
+  TESTING_APPROACHES,
+  AUTOMATION_LEVEL_NAMES,
   buildTestCaseGeneratorMessage,
   buildRegenerateCaseMessage,
 } from '../prompts/testCaseGenerator.js';
@@ -18,6 +20,7 @@ import {
   nextFreeId,
   assignUniqueIds,
   checkTraceIds,
+  applyScenarioTags,
 } from '../validators/validateTestCases.js';
 import { AppError } from '../utils/AppError.js';
 import { parseJsonAnswer } from '../validators/parseJsonAnswer.js';
@@ -61,6 +64,7 @@ function readGeneratorInput(body = {}) {
     format: body.format ?? 'steps',
     categories: body.categories,
     count: body.count,
+    scenarios: readScenarios(body.scenarios),
   };
 
   if (input.categories !== undefined) {
@@ -80,6 +84,26 @@ function readGeneratorInput(body = {}) {
     input.count = undefined;
   }
   return input;
+}
+
+// Scenarios picked on the Automation Assessment tab, with the tester's overrides applied.
+function readScenarios(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 50) throw new AppError(400, '"scenarios" must be a list of up to 50 scenarios.');
+  const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 20).map((x) => x.slice(0, 500)) : []);
+  return value.map((s) => {
+    if (!s || typeof s !== 'object' || !text(s.id, 40) || !text(s.scenario, 1000)) {
+      throw new AppError(400, 'Each scenario needs an id and a description.');
+    }
+    if (!TESTING_APPROACHES.includes(s.approach)) throw new AppError(400, `"approach" must be one of ${TESTING_APPROACHES.join(', ')}.`);
+    const level3 = (v) => (['High', 'Medium', 'Low'].includes(v) ? v : 'Medium');
+    return {
+      id: text(s.id, 40), scenario: text(s.scenario, 1000), requirementRefs: list(s.requirementRefs).map((r) => r.slice(0, 40)),
+      approach: s.approach, priority: level3(s.priority), feasibility: level3(s.feasibility),
+      level: AUTOMATION_LEVEL_NAMES.includes(s.level) ? s.level : 'Not Recommended', humanIntervention: list(s.humanIntervention),
+    };
+  });
 }
 
 // The text a case may quote from or link ids to: requirement, criteria and context.
@@ -144,6 +168,7 @@ export function createTestCasesRouter(aiService) {
     if (data && Array.isArray(data.testCases)) data.testCases = data.testCases.map(normalizeTestCase);
     const warnings = validateTestCases(data, sourceText, { categories: input.categories });
     warnings.push(...assignUniqueIds(data.testCases, existingCases), ...checkTraceIds(data.testCases, sourceText));
+    warnings.push(...applyScenarioTags(data.testCases, input.scenarios));
 
     res.json({
       result: data,
@@ -181,6 +206,9 @@ export function createTestCasesRouter(aiService) {
     const warnings = validateTestCases({ testCases: [replacement] }, sourceText, { categories: [] });
     warnings.push(...assignUniqueIds([{ ...replacement }], otherCases).filter((w) => /same scenario/.test(w)));
     warnings.push(...checkTraceIds([replacement], sourceText));
+    if (input.scenarios.length) {
+      warnings.push(...applyScenarioTags([replacement], input.scenarios).filter((w) => !/^No test case came back/.test(w)));
+    }
 
     res.json({ testCase: replacement, warnings, meta: metaOf(result) });
   });

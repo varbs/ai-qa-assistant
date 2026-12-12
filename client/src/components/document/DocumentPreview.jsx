@@ -49,7 +49,7 @@ export default function DocumentPreview({ document, analyzing, analyzed, onAnaly
   )
 }
 
-function PreviewBlock({ block }) {
+export function PreviewBlock({ block }) {
   const page = block.page ? <span className="block-ref">p.{block.page}</span> : null
   if (block.type === 'heading') {
     return <div className={`doc-block doc-heading doc-heading-${Math.min(block.level, 3)}`}>{block.text}{page}</div>
@@ -81,7 +81,7 @@ function PreviewBlock({ block }) {
 }
 
 // One spreadsheet tab as a grid, with column letters and row numbers like the sheet itself.
-function SheetGrid({ sheet }) {
+export function SheetGrid({ sheet }) {
   return (
     <div className="doc-block sheet-block">
       <div className="sheet-title"><strong>{sheet.name}</strong><span className="block-ref">{sheet.range}</span></div>

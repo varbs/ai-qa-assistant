@@ -74,6 +74,8 @@ export default function TestCaseGenerator({ handoff, onBackToAnalysis }) {
       detailLevel: form.detailLevel,
       format: form.format,
       count,
+      // Scenarios from the Automation Assessment: each case is tagged with its approach.
+      ...(handoff?.scenarios?.length && { scenarios: handoff.scenarios }),
     }
   }
 
@@ -137,14 +139,23 @@ export default function TestCaseGenerator({ handoff, onBackToAnalysis }) {
       {origin && (
         <div className="card trace-banner">
           <div>
-            <span className="badge badge-violet">From Requirement Analyzer</span>
+            <span className="badge badge-violet">{handoff?.scenarios ? 'From Automation Assessment' : 'From Requirement Analyzer'}</span>
             <p>
               <strong>{origin.fileName}</strong>
               {' · '}{plural(origin.featureIds.length, 'feature')}
               {' · '}{plural(origin.requirementIds.length, 'requirement')}
               {origin.criteriaIds && <>{' · '}{plural(origin.criteriaIds.length, 'criterion', 'criteria')}</>}
             </p>
-            <p className="hint">Each case keeps its links to {origin.requirementIds.join(', ')} and their source. Nothing is sent until you click Generate.</p>
+            {handoff?.scenarios && (
+              <p>
+                {handoff.scenarios.map((s) => `${s.id} (${s.approach})`).join(' · ')}
+              </p>
+            )}
+            <p className="hint">
+              Each case keeps its links to {origin.requirementIds.join(', ') || 'its scenario'} and their source
+              {handoff?.scenarios && ', plus the scenario’s testing approach, priority, feasibility and human steps. Hybrid cases keep automated checks and human validation separate'}.
+              {' '}Nothing is sent until you click Generate.
+            </p>
           </div>
           {onBackToAnalysis && (
             <button type="button" className="btn" onClick={onBackToAnalysis}>Back to analysis</button>
@@ -305,6 +316,7 @@ function TestCaseResults({
   const shown = paginate(filtered, page)
   const counts = summaryCounts(cases)
   const showTrace = Boolean(origin) || cases.some((tc) => tc.requirementIds?.length || tc.criteriaIds?.length)
+  const showApproach = cases.some((tc) => tc.testingApproach)
   const selectedCases = cases.filter((tc) => selected.has(tc.id))
   const editedCount = cases.filter((tc) => editedIds.has(tc.id)).length
 
@@ -497,6 +509,7 @@ function TestCaseResults({
               <th scope="col">Expected Result</th>
               <th scope="col">Test Type</th>
               <th scope="col">Priority</th>
+              {showApproach && <th scope="col">Approach</th>}
               {showTrace && <th scope="col">Traceability</th>}
               <th scope="col">Actions</th>
             </tr>
@@ -520,6 +533,7 @@ function TestCaseResults({
                   rowError={rowErrors[tc.id]}
                   disabled={busy}
                   showTrace={showTrace}
+                  showApproach={showApproach}
                   origin={origin}
                   onSelect={(on) => updateSet(setSelected, tc.id, on)}
                   onToggle={() => setExpandedId(expanded ? null : tc.id)}
@@ -564,7 +578,7 @@ function SelectBox({ label, checked, indeterminate = false, onChange }) {
 }
 
 function CaseRows({
-  tc, state, expanded, edited, selected, regenerating, rowError, disabled, showTrace, origin,
+  tc, state, expanded, edited, selected, regenerating, rowError, disabled, showTrace, showApproach, origin,
   onSelect, onToggle, onSave, onCancel, onDelete, onRegenerate,
 }) {
   const detailId = `tc-detail-${tc.id}`
@@ -584,6 +598,13 @@ function CaseRows({
         <td>{tc.expectedResult}</td>
         <td><span className={`badge ${TYPE_TONE[tc.type] ?? ''}`}>{typeLabel(tc.type)}</span></td>
         <td><span className={`risk risk-${tc.priority.toLowerCase()}`}>{tc.priority}</span></td>
+        {showApproach && (
+          <td>
+            {tc.testingApproach
+              ? <><span className="badge badge-blue">{tc.testingApproach}</span><div className="hint">{tc.automationLevel}{tc.testingApproach !== 'Manual' && ' · for automation'}</div></>
+              : <span className="hint">–</span>}
+          </td>
+        )}
         {showTrace && <td><TraceCell tc={tc} origin={origin} /></td>}
         <td>
           <div className="row-actions">
@@ -605,7 +626,7 @@ function CaseRows({
       </tr>
       {expanded && (
         <tr className="tc-detail-row" id={detailId}>
-          <td colSpan={showTrace ? 11 : 10}>
+          <td colSpan={10 + (showTrace ? 1 : 0) + (showApproach ? 1 : 0)}>
             <CaseEditor tc={tc} onSave={onSave} onCancel={onCancel} />
           </td>
         </tr>
@@ -670,6 +691,15 @@ function CaseEditor({ tc, onSave, onCancel }) {
         {tc.basedOnAssumption && <p className="tc-note">Based on an assumption: {tc.assumption}</p>}
         {tc.sourceQuote && <p className="tc-source">Based on: <q>{tc.sourceQuote}</q>{tc.priorityReason && ` · Priority reason: ${tc.priorityReason}`}</p>}
         {tc.technique && <p className="hint">Technique: {tc.technique}{tc.automationCandidate && ' · Automation candidate'}</p>}
+        {tc.testingApproach && (
+          <p className="hint">From scenario {tc.scenarioId} · {tc.testingApproach} · Feasibility {tc.feasibility} · {tc.automationLevel}</p>
+        )}
+        {(tc.automatedChecks?.length > 0 || tc.humanValidation?.length > 0) && (
+          <div className="case-split">
+            {tc.automatedChecks?.length > 0 && <div><h4>Automated checks</h4><ul>{tc.automatedChecks.map((c) => <li key={c}>{c}</li>)}</ul></div>}
+            {tc.humanValidation?.length > 0 && <div><h4>Human validation</h4><ul>{tc.humanValidation.map((c) => <li key={c}>{c}</li>)}</ul></div>}
+          </div>
+        )}
       </div>
       <label htmlFor={id('scenario')}>Scenario</label>
       <input id={id('scenario')} value={draft.scenario} onChange={set('scenario')} />

@@ -11,12 +11,17 @@ export const FORMATS = {
   },
   txt: { label: 'TXT', extensions: ['.txt'], mimeTypes: ['text/plain'] },
   md: { label: 'Markdown', extensions: ['.md', '.markdown'], mimeTypes: ['text/markdown', 'text/x-markdown', 'text/plain'] },
+  xlsx: {
+    label: 'Excel',
+    extensions: ['.xlsx'],
+    mimeTypes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  },
 };
 
 // Browsers often send no type, or a generic one, for .md and sometimes .docx files.
 const GENERIC_MIME_TYPES = ['', 'application/octet-stream'];
 
-const SUPPORTED_TEXT = 'Upload a PDF, DOCX, TXT or Markdown file.';
+const SUPPORTED_TEXT = 'Upload a PDF, DOCX, TXT, Markdown or Excel (.xlsx) file.';
 
 function extensionOf(fileName) {
   const match = /\.[^./\\]+$/.exec(fileName.toLowerCase());
@@ -77,6 +82,10 @@ export function validateUpload({ buffer, fileName, mimeType }) {
   }
   if (format === 'docx' && !startsWith(buffer, ZIP_MAGIC)) {
     throw new AppError(422, 'This file is named .docx but is not a valid Word document. It may be damaged, or it may be an older .doc file.', 'missing ZIP header');
+  }
+
+  if (format === 'xlsx' && !startsWith(buffer, ZIP_MAGIC)) {
+    throw new AppError(422, 'This file is named .xlsx but is not a valid Excel workbook. It may be damaged, or it may be an older .xls file.', 'missing ZIP header');
   }
 
   if (format === 'txt' || format === 'md') {

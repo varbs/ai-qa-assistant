@@ -81,6 +81,9 @@ export function testCasesToCsv(testCases, { sourceRefs = {} } = {}) {
   const header = ['Test Case ID', 'Test Scenario', 'Preconditions', 'Test Steps', 'Test Data',
     'Expected Result', 'Test Type', 'Priority', 'Needs Clarification', 'Based on Assumption',
     'Requirement IDs', 'Criteria IDs', 'Source'];
+  // Cases from the Automation Assessment add their approach and the two kinds of checks.
+  const assessed = testCases.some((tc) => tc.testingApproach);
+  if (assessed) header.push('Scenario ID', 'Testing Approach', 'Automation Level', 'Intended for Automation', 'Automated Checks', 'Human Validation');
   const rows = testCases.map((tc) => [
     tc.id,
     tc.scenario,
@@ -95,6 +98,11 @@ export function testCasesToCsv(testCases, { sourceRefs = {} } = {}) {
     (tc.requirementIds ?? []).join(', '),
     (tc.criteriaIds ?? []).join(', '),
     [...new Set([...(tc.requirementIds ?? []), ...(tc.criteriaIds ?? [])].map((id) => sourceRefs[id]).filter(Boolean))].join('; '),
+    ...(assessed ? [
+      tc.scenarioId ?? '', tc.testingApproach ?? '', tc.automationLevel ?? '',
+      tc.testingApproach ? (tc.testingApproach === 'Manual' ? 'No' : 'Yes') : '',
+      tc.automatedChecks ?? [], tc.humanValidation ?? [],
+    ] : []),
   ]);
   return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
