@@ -135,7 +135,14 @@ async function extractPdf(buffer, loaders) {
     for (let number = 1; number <= pdf.numPages; number += 1) {
       const page = await pdf.getPage(number);
       const content = await page.getTextContent();
-      pages.push(pageToLines(content.items));
+      const lines = pageToLines(content.items);
+      // Hyperlinks whose address is not printed on the page are added as a line, so their URLs can be found.
+      const annotations = typeof page.getAnnotations === 'function' ? await page.getAnnotations().catch(() => []) : [];
+      const pageText = lines.map((l) => l.text).join(' ');
+      const hidden = [...new Set(annotations.map((a) => a.url).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u) && !pageText.includes(u)))];
+      const size = lines.length ? Math.min(...lines.map((l) => l.size)) : 0;
+      lines.push(...hidden.map((u) => ({ y: -1, size, text: `Link: ${u}` })));
+      pages.push(lines);
       page.cleanup();
     }
     return pdfLinesToBlocks(pages);

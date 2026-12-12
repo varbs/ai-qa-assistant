@@ -1,4 +1,5 @@
 import Icon from '../components/Icon.jsx'
+import RecentActivity from '../components/history/RecentActivity.jsx'
 
 const RULES = [
   'It works only from the text you give it, and asks when something is missing.',
@@ -8,7 +9,7 @@ const RULES = [
 ]
 
 // The home page: what the app does, quick links, and a card for each feature.
-export default function Dashboard({ features, onOpen }) {
+export default function Dashboard({ features, onOpen, onViewActivity }) {
   return (
     <section className="page" aria-labelledby="dashboard-title">
       <div className="card welcome">
@@ -40,6 +41,8 @@ export default function Dashboard({ features, onOpen }) {
           </div>
         </div>
       </div>
+
+      {onViewActivity && <RecentActivity onView={onViewActivity} onViewAll={() => onOpen('history')} />}
 
       <section className="section" aria-labelledby="tools-title">
         <h2 id="tools-title">AI Tools</h2>

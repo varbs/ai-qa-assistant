@@ -98,3 +98,14 @@ test('broken JSON from the AI becomes a clear 502 error', async () => {
     (err) => err.statusCode === 502 && /unexpected format/.test(err.publicMessage)
   );
 });
+test('askClaude sends screenshots and PDFs as content blocks before the text', async () => {
+  const sdk = fakeSdk({ model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 } });
+  await askClaude({ system: 's', userMessage: 'notes', client: sdk, attachments: [{ mediaType: 'image/png', data: 'AAAA' }, { mediaType: 'application/pdf', data: 'BBBB' }] });
+  assert.deepEqual(sdk.requests[0].messages[0].content, [
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+    { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'BBBB' } },
+    { type: 'text', text: 'notes' },
+  ]);
+  await askClaude({ system: 's', userMessage: 'plain', client: sdk });
+  assert.equal(sdk.requests[1].messages[0].content, 'plain', 'text-only calls are unchanged');
+});

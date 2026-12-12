@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { postJson } from '../api/client.js'
+import { titleFrom, useHistoryRecord } from '../components/history/useHistoryRecord.js'
+import HistorySaveBar from '../components/history/HistorySaveBar.jsx'
+import ReopenBanner from '../components/history/ReopenBanner.jsx'
 import Icon from '../components/Icon.jsx'
 import { download, copyText } from '../utils/clipboard.js'
 import { fileName, testCasesToCsv, testCasesToMarkdown } from '../utils/exporters.js'
@@ -35,7 +38,11 @@ const summaryOf = (cases) => cases.map((tc) => ({ id: tc.id, scenario: tc.scenar
 
 // handoff: requirements sent from the Requirement Analyzer ({ requirement, context, featureName, origin }).
 // App gives this page a new key for each handoff, so the fields start filled in.
-export default function TestCaseGenerator({ handoff, onBackToAnalysis }) {
+// Inputs that History keeps for Continue Editing and Rerun.
+const FORM_KEYS = ['featureName', 'requirement', 'criteria', 'instructions', 'categories', 'detailLevel', 'format', 'count']
+
+// reopen: an activity opened from History ({ id, mode: 'continue'|'rerun', activity, version }).
+export default function TestCaseGenerator({ handoff, onBackToAnalysis, reopen }) {
   const origin = handoff?.origin
   const [form, setForm] = useState(() => initialForm(handoff))
   const [status, setStatus] = useState('idle') // idle | generating | more | error | done
@@ -46,6 +53,39 @@ export default function TestCaseGenerator({ handoff, onBackToAnalysis }) {
   const [editedIds, setEditedIds] = useState(() => new Set())
   const [confirm, setConfirm] = useState(null)
   const [runId, setRunId] = useState(0) // a new set of cases starts with fresh filters, selection and undo
+  const history = useHistoryRecord('testcase-gen')
+  const [opened, setOpened] = useState(null) // the History activity shown in the banner
+  const [seenReopen, setSeenReopen] = useState(null)
+
+  // Opened from History: load the saved inputs (and result), and save later changes as new versions.
+  if (reopen && reopen.id !== seenReopen) {
+    setSeenReopen(reopen.id)
+    const input = reopen.version?.inputSnapshot ?? {}
+    const result = reopen.version?.resultSnapshot ?? {}
+    const restored = initialForm(null)
+    for (const key of FORM_KEYS) if (input[key] !== undefined) restored[key] = input[key]
+    setForm(restored)
+    setCases(Array.isArray(result.testCases) ? result.testCases : [])
+    setInfo(result.info ?? null)
+    setEditedIds(new Set(result.editedIds ?? []))
+    setRunId((id) => id + 1)
+    setStatus(result.testCases?.length ? 'done' : 'idle')
+    setError('')
+    setConfirm(null)
+    setOpened(reopen)
+    history.adopt(reopen.activity, reopen.version, Array.isArray(result.testCases) ? result.testCases : [], String(restored.requirement).trim())
+  }
+
+  function saveToHistory(nextCases, nextInfo, nextEdited, label, changeNote, key = form.requirement.trim()) {
+    const input = Object.fromEntries(FORM_KEYS.map((k) => [k, form[k]]))
+    if (origin) input.origin = origin
+    if (handoff?.scenarios) input.scenarios = handoff.scenarios
+    input.sourceLabel = origin ? `From ${handoff?.scenarios ? 'Automation Assessment' : 'Requirement Analyzer'}: ${origin.fileName}` : 'Typed or pasted requirement'
+    return history.save({
+      title: titleFrom(form.featureName, form.requirement), sourceType: origin ? 'document' : 'text', status: 'completed',
+      input, result: { testCases: nextCases, info: nextInfo, editedIds: [...nextEdited] }, label, changeNote,
+    }, nextCases, key)
+  }
 
   const busy = status === 'generating' || status === 'more'
   const tooLong = form.requirement.length > MAX_CHARS
@@ -94,20 +134,26 @@ export default function TestCaseGenerator({ handoff, onBackToAnalysis }) {
       const data = await postJson('/api/test-cases/generate', body, { timeoutMs: TIMEOUT_MS })
       const { result, warnings, meta } = data
       if (mode === 'more') {
-        setCases((current) => [...current, ...result.testCases])
-        setInfo((current) => ({
-          summary: current?.summary || result.summary,
-          notCovered: mergeLists(current?.notCovered, result.notCovered),
-          assumptions: mergeLists(current?.assumptions, result.assumptions),
-          clarificationQuestions: mergeLists(current?.clarificationQuestions, result.clarificationQuestions),
-          warnings: mergeLists(current?.warnings, warnings),
+        const nextCases = [...cases, ...result.testCases]
+        const nextInfo = {
+          summary: info?.summary || result.summary,
+          notCovered: mergeLists(info?.notCovered, result.notCovered),
+          assumptions: mergeLists(info?.assumptions, result.assumptions),
+          clarificationQuestions: mergeLists(info?.clarificationQuestions, result.clarificationQuestions),
+          warnings: mergeLists(info?.warnings, warnings),
           meta,
-        }))
+        }
+        setCases(nextCases)
+        setInfo(nextInfo)
+        saveToHistory(nextCases, nextInfo, editedIds, 'More cases', `Added ${result.testCases.length} more test cases.`)
       } else {
+        const nextInfo = { ...result, testCases: undefined, warnings, meta }
         setCases(result.testCases)
         setEditedIds(new Set())
         setRunId((id) => id + 1)
-        setInfo({ ...result, testCases: undefined, warnings, meta })
+        setInfo(nextInfo)
+        const again = history.continues(form.requirement.trim())
+        saveToHistory(result.testCases, nextInfo, new Set(), again ? 'Regenerated' : 'Created', again ? 'Generated the test cases again.' : '')
       }
       setStatus('done')
     } catch (err) {
@@ -234,6 +280,12 @@ export default function TestCaseGenerator({ handoff, onBackToAnalysis }) {
       </form>
 
       {confirm && <ConfirmBar {...confirm} onCancel={() => setConfirm(null)} />}
+
+      <ReopenBanner reopen={opened} canRerun={canGenerate} busy={busy} rerunLabel="Generate again" onRerun={() => requestRegenerateAll()} onDismiss={() => setOpened(null)} />
+      {cases.length > 0 && (
+        <HistorySaveBar history={history} dirty={history.isDirty(cases)}
+          onSave={() => saveToHistory(cases, info, editedIds, 'Edited', 'Saved your edits to the test cases.', history.key)} />
+      )}
 
       {status === 'idle' && cases.length === 0 && (
         <div className="card empty-state">

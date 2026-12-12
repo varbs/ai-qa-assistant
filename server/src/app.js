@@ -6,10 +6,12 @@ import { createRequirementsRouter } from './routes/requirements.js';
 import { createTestCasesRouter } from './routes/testCases.js';
 import { createTestCaseReviewRouter } from './routes/testCaseReview.js';
 import { createBugReportsRouter } from './routes/bugReports.js';
+import { createBugAnalysisRouter } from './routes/bugAnalysis.js';
+import { createLiveRouter } from './routes/live.js';
 import { createDocumentsRouter, documentUploadErrors } from './routes/documents.js';
 import { createTestCaseFilesRouter } from './routes/testCaseFiles.js';
 
-export function createApp({ aiService = claudeService, documentLoaders, fetchImpl, googleLimits } = {}) {
+export function createApp({ aiService = claudeService, documentLoaders, fetchImpl, googleLimits, liveService, liveGuard } = {}) {
   const app = express();
 
   // Document upload and analysis read their own, bigger bodies, so they come
@@ -18,6 +20,12 @@ export function createApp({ aiService = claudeService, documentLoaders, fetchImp
   app.use('/api/requirements', documentUploadErrors);
   app.use('/api/test-cases', createTestCaseFilesRouter({ loaders: documentLoaders }));
   app.use('/api/test-cases', documentUploadErrors);
+
+  // Live URL inspection (Playwright behind the network guard).
+  app.use('/api/live', createLiveRouter(aiService, { service: liveService, guardOptions: liveGuard }));
+
+  // Bug analysis reads screenshots in its own, bigger JSON body.
+  app.use('/api/bug-reports', createBugAnalysisRouter(aiService));
 
   // Lets Express read JSON request bodies.
   // The limit stops someone from sending a huge body to our server.

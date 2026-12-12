@@ -17,7 +17,10 @@
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.19.0",
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
+    "playwright": "^1.66.0"
   },
   "devDependencies": {
     "supertest": "^7.3.2"

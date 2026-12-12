@@ -1,216 +1,357 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { postJson } from '../api/client.js'
-import ResultActions from '../components/ResultActions.jsx'
-import { bugReportToMarkdown } from '../utils/exporters.js'
+import Tabs from '../components/Tabs.jsx'
+import Icon from '../components/Icon.jsx'
+import BugInput from '../components/bugs/BugInput.jsx'
+import AnalysisPanel from '../components/bugs/AnalysisPanel.jsx'
+import ReportEditor from '../components/bugs/ReportEditor.jsx'
+import ScreenshotAnalyzer from '../components/bugs/ScreenshotAnalyzer.jsx'
+import QualityChecker from '../components/bugs/QualityChecker.jsx'
+import SimilarReports from '../components/bugs/SimilarReports.jsx'
+import ImpactPanel from '../components/bugs/ImpactPanel.jsx'
+import BugHistory from '../components/bugs/BugHistory.jsx'
+import ReportDialog from '../components/bugs/ReportDialog.jsx'
+import { checkAttachment, reportFromAnalysis, editedFields, findSimilar, bugReportMarkdown, emptyReport } from '../utils/bugReport.js'
+import { listReports, saveReport, deleteReport, startFreshHistory } from '../utils/bugStore.js'
+import { copyText, download } from '../utils/clipboard.js'
+import { fileName } from '../utils/exporters.js'
+import { titleFrom, useHistoryRecord } from '../components/history/useHistoryRecord.js'
+import ReopenBanner from '../components/history/ReopenBanner.jsx'
+import HistorySaveBar from '../components/history/HistorySaveBar.jsx'
 
-const MAX_NOTES_CHARS = 10000
-const MAX_ENVIRONMENT_CHARS = 2000
+const EMPTY_INPUT = {
+  description: '', platform: '', preconditions: '', steps: '',
+  environment: { browser: '', os: '', device: '', appVersion: '', build: '' },
+}
+const TABS = [
+  { key: 'workspace', label: 'Bug Report Workspace', icon: 'bug' },
+  { key: 'history', label: 'Bug Report History', icon: 'file' },
+]
+const AI_FIELDS = ['category', 'severity', 'priority']
+const FIELD_LABELS = {
+  title: 'Title', description: 'Description', preconditions: 'Preconditions', steps: 'Steps to Reproduce', expected: 'Expected Result',
+  actual: 'Actual Result', environment: 'Environment', severity: 'Severity', priority: 'Priority', category: 'Category',
+}
 
-export default function BugReportAssistant() {
-  const [observation, setObservation] = useState('')
-  const [environment, setEnvironment] = useState('')
-  const [result, setResult] = useState(null)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+// The file as base64, without the "data:...;base64," prefix.
+function toBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
+    reader.onerror = () => reject(new Error(`${file.name} could not be read.`))
+    reader.readAsDataURL(file)
+  })
+}
 
-  const tooLong = observation.length > MAX_NOTES_CHARS || environment.length > MAX_ENVIRONMENT_CHARS
-  const canSubmit = observation.trim() !== '' && !tooLong && !loading
+// An image that the browser cannot draw is damaged, whatever its name says.
+async function imageOpens(file) {
+  if (typeof createImageBitmap !== 'function') return true
+  try {
+    const bitmap = await createImageBitmap(file)
+    bitmap.close?.()
+    return true
+  } catch {
+    return false
+  }
+}
 
-  async function handleSubmit(event) {
-    event.preventDefault()
-    setLoading(true)
-    setError('')
-    setResult(null)
+// reopen: a bug report opened from History ({ id, mode: 'continue'|'rerun', activity, version }).
+export default function BugReportAssistant({ reopen }) {
+  const [tab, setTab] = useState('workspace')
+  const [input, setInput] = useState(EMPTY_INPUT)
+  const [files, setFiles] = useState([])
+  const [fileProblems, setFileProblems] = useState([])
+  const [run, setRun] = useState({ status: 'idle' })
+  const [draft, setDraft] = useState(null) // { report, origins }
+  const [accepted, setAccepted] = useState(false)
+  const [usedSuggestion, setUsedSuggestion] = useState(false)
+  const [saved, setSaved] = useState(null)
+  const [message, setMessage] = useState('')
+  const [notice, setNotice] = useState('')
+  const [regenerating, setRegenerating] = useState(false)
+  const [pendingRegen, setPendingRegen] = useState(null)
+  const [store, setStore] = useState({ status: 'loading', reports: [], error: '' })
+  const [viewing, setViewing] = useState(null)
+  const regenDialog = useRef(null)
+  const nextFileId = useRef(1)
+  const filesRef = useRef(files)
+  filesRef.current = files
+  const history = useHistoryRecord('bug')
+  const [opened, setOpened] = useState(null)
+  const [seenReopen, setSeenReopen] = useState(null)
+
+  // Opened from History: your notes and the report come back. Attachments were never stored.
+  if (reopen && reopen.id !== seenReopen) {
+    setSeenReopen(reopen.id)
+    const saved = reopen.version?.inputSnapshot ?? {}
+    const result = reopen.version?.resultSnapshot ?? {}
+    setInput({ ...EMPTY_INPUT, ...Object.fromEntries(['description', 'platform', 'preconditions', 'steps'].map((k) => [k, String(saved[k] ?? '')])), environment: { ...EMPTY_INPUT.environment, ...(saved.environment ?? {}) } })
+    setFiles([])
+    setFileProblems([])
+    setRun(result.analysis ? { status: 'done', result: result.analysis } : { status: 'idle' })
+    setDraft(result.report ? { report: { ...emptyReport(), ...result.report }, origins: result.origins ?? {} } : null)
+    setSaved(null)
+    setAccepted(false)
+    setUsedSuggestion(false)
+    setNotice(saved.attachments?.length ? `Attachments are not stored in History (${saved.attachments.map((a) => a.name).join(', ')}). Attach them again if you analyze again.` : '')
+    setTab('workspace')
+    setOpened(reopen)
+    history.adopt(reopen.activity, reopen.version)
+  }
+
+  // Your notes, the names and sizes of attachments (never the files), and the report.
+  function saveToHistory({ report, origins, analysis }, { status, label, changeNote }) {
+    return history.save({
+      title: titleFrom(report?.title, input.description), sourceType: 'text', status, label, changeNote,
+      input: { ...input, attachments: files.map((f) => ({ name: f.name, sizeBytes: f.size, kind: f.kind })) },
+      result: { report, origins, reportId: report?.id || null, analysis },
+    })
+  }
+
+  function reload() {
     try {
-      const data = await postJson('/api/bug-reports', { observation, environment })
-      setResult(data)
+      setStore({ status: 'ready', reports: listReports(), error: '' })
     } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
+      setStore({ status: 'error', reports: [], error: err.message })
+    }
+  }
+  useEffect(() => {
+    let live = true
+    Promise.resolve().then(() => { if (live) reload() })
+    return () => { live = false }
+  }, [])
+  // Free the image previews when the page closes.
+  useEffect(() => () => filesRef.current.forEach((f) => f.url && URL.revokeObjectURL(f.url)), [])
+
+  function flash(text) {
+    setMessage(text)
+    setTimeout(() => setMessage(''), 4000)
+  }
+
+  async function addFiles(list) {
+    const problems = []
+    const added = []
+    for (const file of list) {
+      const head = new Uint8Array(await file.slice(0, 8).arrayBuffer())
+      const check = checkAttachment(file, head, [...files, ...added])
+      if (check.problem) { problems.push({ name: file.name, problem: check.problem }); continue }
+      if (check.kind !== 'pdf' && !(await imageOpens(file))) {
+        problems.push({ name: file.name, problem: 'The image could not be opened. It may be damaged.' })
+        continue
+      }
+      added.push({ id: nextFileId.current++, file, name: file.name, size: file.size, kind: check.kind, url: check.kind === 'pdf' ? null : URL.createObjectURL(file) })
+    }
+    setFileProblems(problems)
+    if (added.length) setFiles((current) => [...current, ...added])
+  }
+
+  function removeFile(id) {
+    const file = files.find((f) => f.id === id)
+    if (file?.url) URL.revokeObjectURL(file.url)
+    setFiles((current) => current.filter((f) => f.id !== id))
+    setFileProblems([])
+  }
+
+  async function requestAnalysis() {
+    const attachments = await Promise.all(files.map(async (f) => ({ name: f.name, type: f.file.type, data: await toBase64(f.file) })))
+    return postJson('/api/bug-reports/analyze', { ...input, attachments }, { timeoutMs: 180000 })
+  }
+
+  function applyResult(result, keep = {}) {
+    const next = reportFromAnalysis(result, input)
+    const base = draft?.report
+    const report = { ...next.report, id: base?.id ?? '', status: base?.status ?? 'Open', createdAt: base?.createdAt }
+    const origins = { ...next.origins }
+    for (const key of Object.keys(keep)) { report[key] = keep[key]; origins[key] = 'edited' }
+    setRun({ status: 'done', result })
+    setDraft({ report, origins })
+    setAccepted(false)
+    setUsedSuggestion(false)
+    setSaved(null)
+    const again = Boolean(history.activityId)
+    saveToHistory({ report, origins, analysis: result }, { status: 'draft', label: again ? 'Analyzed again' : 'Draft', changeNote: again ? 'New AI draft from your notes.' : 'AI draft. Not saved as a bug report yet.' })
+  }
+
+  async function analyze() {
+    setRun({ status: 'analyzing', fileCount: files.length })
+    setNotice('')
+    try {
+      applyResult(await requestAnalysis())
+    } catch (err) {
+      setRun({ status: 'failed', error: err.message })
     }
   }
 
-  return (
-    <section className="page">
-      <h1>Bug Report Assistant</h1>
-      <p className="hint">Describe a bug you saw. The AI turns your notes into a bug report and asks about anything that is missing. It never adds details you did not give.</p>
-
-      <form className="form" onSubmit={handleSubmit}>
-        <label htmlFor="observation">What happened?</label>
-        <textarea
-          id="observation"
-          rows={8}
-          value={observation}
-          onChange={(e) => setObservation(e.target.value)}
-          placeholder="What you did, what you expected, what happened instead, and any error message."
-        />
-        <div className={observation.length > MAX_NOTES_CHARS ? 'counter counter-error' : 'counter'}>
-          {observation.length} / {MAX_NOTES_CHARS} characters
-        </div>
-
-        <label htmlFor="environment">Environment (recommended)</label>
-        <textarea
-          id="environment"
-          rows={2}
-          value={environment}
-          onChange={(e) => setEnvironment(e.target.value)}
-          placeholder="Browser, OS, device, app version or build"
-        />
-        <div className={environment.length > MAX_ENVIRONMENT_CHARS ? 'counter counter-error' : 'counter'}>
-          {environment.length} / {MAX_ENVIRONMENT_CHARS} characters
-        </div>
-
-        <button type="submit" disabled={!canSubmit}>
-          {loading ? 'Writing report...' : 'Create bug report'}
-        </button>
-      </form>
-
-      {loading && <p className="loading">Claude is writing the bug report. This can take 20 to 60 seconds.</p>}
-      {error && <div className="status status-error">{error}</div>}
-      {result && <BugReportResult result={result} />}
-    </section>
-  )
-}
-
-// Lists are edited as plain text, one item per line.
-const toLines = (list) => list.join('\n')
-const fromLines = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean)
-
-function BugReportResult({ result }) {
-  const { complete, warnings, meta } = result
-  // The tester edits their own copy of the report. The AI answer is only a starting point.
-  const [report, setReport] = useState(result.report)
-
-  function update(field, value) {
-    setReport((current) => ({ ...current, [field]: value }))
+  async function regenerate() {
+    setRegenerating(true)
+    try {
+      const result = await requestAnalysis()
+      if (draft && editedFields(draft.origins).length > 0) {
+        setPendingRegen(result)
+        regenDialog.current?.showModal()
+      } else {
+        applyResult(result)
+        flash('Report regenerated.')
+      }
+    } catch (err) {
+      flash(`Regenerate failed: ${err.message} Your report is unchanged.`)
+    } finally {
+      setRegenerating(false)
+    }
   }
 
+  function finishRegen(choice) {
+    regenDialog.current?.close()
+    const result = pendingRegen
+    setPendingRegen(null)
+    if (!result || choice === 'cancel') return flash('Regenerate cancelled. Your report is unchanged.')
+    if (choice === 'replace') applyResult(result)
+    else applyResult(result, Object.fromEntries(editedFields(draft.origins).map((k) => [k, draft.report[k]])))
+    flash(choice === 'replace' ? 'Report regenerated. Your edits were replaced.' : 'Report regenerated. Your edits were kept.')
+  }
+
+  function edit(key, value) {
+    setDraft((d) => ({ report: { ...d.report, [key]: value }, origins: key in d.origins ? { ...d.origins, [key]: 'edited' } : d.origins }))
+    setSaved(null)
+  }
+
+  function accept() {
+    const a = run.result.analysis
+    setDraft((d) => ({
+      report: { ...d.report, ...Object.fromEntries(AI_FIELDS.map((k) => [k, a[k].value])) },
+      origins: { ...d.origins, ...Object.fromEntries(AI_FIELDS.map((k) => [k, 'ai'])) },
+    }))
+    setAccepted(true)
+  }
+
+  function useSuggestion() {
+    const s = run.result.screenshot
+    setDraft((d) => ({
+      report: { ...d.report, title: s.suggestedTitle || d.report.title, description: s.suggestedDescription || d.report.description },
+      origins: { ...d.origins, title: s.suggestedTitle ? 'ai' : d.origins.title, description: s.suggestedDescription ? 'ai' : d.origins.description },
+    }))
+    setUsedSuggestion(true)
+  }
+
+  function save() {
+    try {
+      const wasSaved = Boolean(draft.report.id)
+      const result = saveReport(draft.report)
+      setDraft((d) => ({ ...d, report: { ...d.report, id: result.id, createdAt: result.createdAt, status: result.status } }))
+      setSaved({ id: result.id, updated: wasSaved })
+      reload()
+      saveToHistory({ report: { ...draft.report, id: result.id, createdAt: result.createdAt, status: result.status }, origins: draft.origins, analysis: run.status === 'done' ? run.result : undefined },
+        { status: 'completed', label: wasSaved ? 'Updated' : 'Saved', changeNote: `${wasSaved ? 'Updated' : 'Saved'} as ${result.id}.` })
+    } catch (err) {
+      flash(err.message)
+    }
+  }
+
+  async function copy() {
+    flash(await copyText(bugReportMarkdown(draft.report)) ? 'Report copied to the clipboard.' : 'Could not copy. Use Export instead.')
+  }
+  const exportReport = (report) => download(fileName(report.id || 'bug-report', 'md'), bugReportMarkdown(report), 'text/markdown')
+
+  function clearForm() {
+    files.forEach((f) => f.url && URL.revokeObjectURL(f.url))
+    setInput(EMPTY_INPUT)
+    setFiles([])
+    setFileProblems([])
+    setRun({ status: 'idle' })
+    setDraft(null)
+    setSaved(null)
+    setNotice('')
+    setOpened(null)
+    history.reset() // the next report is a new History activity
+  }
+
+  // Opens a saved report in the workspace. Attachments were never stored, so only their names come back.
+  function openInWorkspace(report, { copy: asCopy = false } = {}) {
+    clearForm()
+    const body = asCopy ? { ...report, id: '', title: `${report.title} (copy)`, status: 'Open', createdAt: undefined } : report
+    setDraft({ report: { ...emptyReport(), ...body }, origins: Object.fromEntries(['title', 'description', 'preconditions', 'steps', 'expected', 'actual', 'environment', ...AI_FIELDS].map((k) => [k, 'input'])) })
+    setInput({ ...EMPTY_INPUT, description: [report.description, report.actual].filter(Boolean).join('\n\n'), platform: report.platform || '', preconditions: report.preconditions, steps: report.steps })
+    setNotice(asCopy ? `This is a copy of ${report.id}. Save it to give it a new Bug ID.` : `Editing ${report.id}. Saving updates it. Attachments are not stored, so attach them again if you re-analyze.`)
+    setViewing(null)
+    setTab('workspace')
+  }
+
+  function remove(id) {
+    try {
+      deleteReport(id)
+      if (draft?.report.id === id) setDraft((d) => ({ ...d, report: { ...d.report, id: '' } }))
+      reload()
+    } catch (err) {
+      setStore((s) => ({ ...s, status: 'error', error: err.message }))
+    }
+  }
+
+  const matches = useMemo(() => (draft ? findSimilar(draft.report, store.reports) : []), [draft, store.reports])
+  const hasInput = input.description || files.length || draft
+
   return (
-    <div className="results">
-      <p className="review-note">
-        AI-drafted report. Check and edit every field before you file it. Severity and priority are only suggestions.
-      </p>
-
-      {warnings.length > 0 && (
-        <div className="status status-warning">
-          <strong>Check these before trusting the result:</strong>
-          <ul>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+    <section className="page bug-page">
+      <div className="page-head">
+        <div>
+          <h1>Bug Report Assistant</h1>
+          <p className="hint">Create structured bug reports that developers can reproduce and resolve.</p>
         </div>
-      )}
-
-      <h2>
-        Missing information{' '}
-        <span className={complete ? 'badge verdict-approved' : 'badge verdict-approved-with-changes'}>
-          {complete ? 'Nothing missing' : `${report.missingInformation.length} to answer`}
-        </span>
-      </h2>
-      {complete ? (
-        <p className="empty">The AI found nothing important missing. Still read the report before filing it.</p>
-      ) : (
-        <ul>
-          {report.missingInformation.map((item) => (
-            <li key={item.field + item.question}><strong>{item.field}:</strong> {item.question}</li>
-          ))}
-        </ul>
-      )}
-
-      <div className="bug-form">
-        <label htmlFor="bug-title">Bug title</label>
-        <input id="bug-title" value={report.title} onChange={(e) => update('title', e.target.value)} />
-
-        <label htmlFor="bug-description">Description</label>
-        <textarea id="bug-description" rows={3} value={report.description} onChange={(e) => update('description', e.target.value)} />
-
-        <label htmlFor="bug-preconditions">Preconditions (one per line)</label>
-        <textarea
-          id="bug-preconditions"
-          rows={2}
-          defaultValue={toLines(report.preconditions)}
-          onChange={(e) => update('preconditions', fromLines(e.target.value))}
-        />
-
-        <label htmlFor="bug-steps">Steps to reproduce (one per line)</label>
-        <textarea
-          id="bug-steps"
-          rows={4}
-          defaultValue={toLines(report.stepsToReproduce)}
-          onChange={(e) => update('stepsToReproduce', fromLines(e.target.value))}
-          placeholder="Not given in your notes. Add the steps here."
-        />
-
-        <label htmlFor="bug-expected">
-          Expected result <span className="badge">{report.expectedResultSource}</span>
-        </label>
-        <textarea
-          id="bug-expected"
-          rows={2}
-          value={report.expectedResult}
-          onChange={(e) => update('expectedResult', e.target.value)}
-          placeholder="Not given in your notes. What should have happened?"
-        />
-
-        <label htmlFor="bug-actual">Actual result</label>
-        <textarea id="bug-actual" rows={2} value={report.actualResult} onChange={(e) => update('actualResult', e.target.value)} />
-
-        <label htmlFor="bug-environment">Environment (one per line)</label>
-        <textarea
-          id="bug-environment"
-          rows={3}
-          defaultValue={report.environment.map((item) => `${item.label}: ${item.value}`).join('\n')}
-          onChange={(e) =>
-            update('environment', fromLines(e.target.value).map((line) => {
-              const [label, ...rest] = line.split(':')
-              return { label: label.trim(), value: rest.join(':').trim() }
-            }))
-          }
-          placeholder="Not given in your notes. Add browser, OS, device or build."
-        />
-
-        <div className="bug-suggestions">
-          <Suggestion
-            label="Suggested severity"
-            options={['Critical', 'Major', 'Minor', 'Trivial']}
-            value={report.severity}
-            onChange={(value) => update('severity', value)}
-          />
-          <Suggestion
-            label="Suggested priority"
-            options={['High', 'Medium', 'Low']}
-            value={report.priority}
-            onChange={(value) => update('priority', value)}
-          />
-        </div>
+        {tab === 'workspace' && <div className="page-actions"><button type="button" className="btn" onClick={clearForm} disabled={!hasInput}><Icon name="close" /> Clear Form</button></div>}
       </div>
 
-      <h2>Copy or export your edited report</h2>
-      <ResultActions baseName="bug-report" markdown={bugReportToMarkdown(report)} data={report} />
+      <Tabs tabs={TABS.map((t) => (t.key === 'history' && store.status === 'ready' ? { ...t, count: store.reports.length } : t))} value={tab} onChange={setTab} idPrefix="bug" label="Bug Report Assistant" variant="line" />
 
-      {report.assumptions.length > 0 && (
-        <>
-          <h2>Assumptions the AI made</h2>
-          <ul>{report.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
-        </>
-      )}
+      <div id="bug-panel-workspace" role="tabpanel" aria-labelledby="bug-tab-workspace" hidden={tab !== 'workspace'}>
+        <ReopenBanner reopen={opened} canRerun={input.description.trim() !== ''} busy={run.status === 'analyzing'} rerunLabel="Analyze again" onRerun={analyze} onDismiss={() => setOpened(null)} />
+        {notice && <p className="status status-info" role="status">{notice}</p>}
+        {draft && <HistorySaveBar history={history} dirty={false} />}
+        <div className="bug-columns">
+          <BugInput input={input} onChange={setInput} files={files} onAddFiles={addFiles} onRemoveFile={removeFile}
+            fileProblems={fileProblems} onAnalyze={analyze} analyzing={run.status === 'analyzing'} />
+          <div className="bug-side">
+            <AnalysisPanel run={run} report={draft?.report ?? emptyReport()} origins={draft?.origins ?? {}} onPick={edit}
+              onAccept={accept} accepted={accepted} onRetry={analyze} />
+            <ScreenshotAnalyzer files={files} screenshot={run.status === 'done' ? run.result.screenshot : null} onUse={useSuggestion} used={usedSuggestion} />
+          </div>
+        </div>
 
-      <p className="meta">
-        Model: {meta.model} · Tokens: {meta.usage.inputTokens} in / {meta.usage.outputTokens} out
-        {meta.estimatedCostUsd !== null && ` · Estimated cost: $${meta.estimatedCostUsd}`}
-      </p>
-    </div>
-  )
-}
+        {draft ? (
+          <div className="bug-columns bug-results">
+            <ReportEditor report={draft.report} origins={draft.origins} onEdit={edit} onCopy={copy} onSave={save}
+              onExport={() => exportReport(draft.report)} onRegenerate={regenerate} canRegenerate={input.description.trim() !== '' && run.status !== 'analyzing'}
+              regenerating={regenerating} saved={saved} actionMessage={message} onOpenHistory={() => setTab('history')} />
+            <div className="bug-side">
+              <QualityChecker report={draft.report} />
+              <SimilarReports matches={matches} savedCount={store.reports.filter((r) => r.id !== draft.report.id).length} onView={setViewing}
+                storeError={store.status === 'error' ? store.error : ''} />
+            </div>
+          </div>
+        ) : run.status !== 'analyzing' && (
+          <section className="card empty-state">
+            <span className="dropzone-icon" aria-hidden="true"><Icon name="bug" /></span>
+            <h2 className="card-title">Your report preview appears here</h2>
+            <p className="hint">Fill in what you observed, then analyze.</p>
+          </section>
+        )}
+        {run.status === 'done' && <ImpactPanel impact={run.result.impactAnalysis} />}
+      </div>
 
-// A drop-down for severity or priority, with the AI's reason and how sure it is.
-function Suggestion({ label, options, value, onChange }) {
-  const id = label.toLowerCase().replace(/\s+/g, '-')
-  return (
-    <div>
-      <label htmlFor={id}>{label}</label>
-      <select id={id} value={value.value} onChange={(e) => onChange({ ...value, value: e.target.value })}>
-        {options.map((option) => <option key={option}>{option}</option>)}
-      </select>
-      <em>{value.rationale} (confidence: {value.confidence})</em>
-    </div>
+      <div id="bug-panel-history" role="tabpanel" aria-labelledby="bug-tab-history" hidden={tab !== 'history'}>
+        <BugHistory state={store} onRetry={reload} onStartFresh={() => { try { startFreshHistory() } catch { /* reload shows the error */ } reload() }} onCreate={() => { clearForm(); setTab('workspace') }} onView={setViewing}
+          onEdit={(r) => openInWorkspace(r)} onDuplicate={(r) => openInWorkspace(r, { copy: true })} onExport={exportReport} onDelete={remove} />
+      </div>
+
+      <ReportDialog report={viewing} onClose={() => setViewing(null)} onEdit={(r) => openInWorkspace(r)} />
+
+      <dialog ref={regenDialog} className="dialog dialog-narrow" aria-labelledby="regen-title" onCancel={(e) => { e.preventDefault(); finishRegen('cancel') }}>
+        <h2 className="card-title" id="regen-title">Replace your edits?</h2>
+        <p>You changed {draft ? editedFields(draft.origins).map((k) => FIELD_LABELS[k] ?? k).join(', ') : ''}. A new AI draft is ready. Keep your edits and update only the other fields, or replace everything?</p>
+        <div className="confirm-actions">
+          <button type="button" className="btn" onClick={() => finishRegen('cancel')}>Cancel</button>
+          <button type="button" className="btn" onClick={() => finishRegen('replace')}>Replace everything</button>
+          <button type="button" className="btn btn-primary" onClick={() => finishRegen('keep')}>Keep my edits</button>
+        </div>
+      </dialog>
+    </section>
   )
 }

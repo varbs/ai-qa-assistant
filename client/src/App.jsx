@@ -7,6 +7,8 @@ import RequirementAnalyzer from './pages/RequirementAnalyzer.jsx'
 import TestCaseGenerator from './pages/TestCaseGenerator.jsx'
 import TestCaseReviewer from './pages/TestCaseReviewer.jsx'
 import BugReportAssistant from './pages/BugReportAssistant.jsx'
+import History from './pages/History.jsx'
+import { MODULE_PAGE } from './utils/historyView.js'
 import { applyTheme, initialTheme, saveTheme, savedTheme } from './utils/theme.js'
 
 // One entry per feature. The sidebar and the dashboard cards are both built from this list.
@@ -50,7 +52,7 @@ const FEATURES = [
   },
 ]
 
-const NAV_ITEMS = [{ key: 'dashboard', label: 'Dashboard', icon: 'dashboard' }, ...FEATURES]
+const NAV_ITEMS = [{ key: 'dashboard', label: 'Dashboard', icon: 'dashboard' }, ...FEATURES, { key: 'history', label: 'History', icon: 'history' }]
 
 function App() {
   const [current, setCurrent] = useState('dashboard')
@@ -58,6 +60,10 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   // Requirements sent from a document analysis to the Test Case Generator.
   const [handoff, setHandoff] = useState(null)
+  // Which History screen is open: the list, one activity, or its versions.
+  const [historyScreen, setHistoryScreen] = useState({ name: 'list' })
+  // A saved activity to reopen (or rerun) in its module. Each request gets a new id.
+  const [reopen, setReopen] = useState(null)
 
   useEffect(() => {
     applyTheme(theme)
@@ -85,11 +91,24 @@ function App() {
     setCurrent('testCases')
   }
 
+  function openFromHistory(activity, version, mode) {
+    setReopen({ id: Date.now(), mode, activity, version })
+    setCurrent(MODULE_PAGE[activity.module] ?? 'dashboard')
+  }
+
+  function selectPage(key) {
+    if (key === 'history') setHistoryScreen({ name: 'list' })
+    setCurrent(key)
+  }
+
   // Extra props for pages that pass work to each other.
+  // reopen goes only to the page of the saved activity's module.
+  const reopenFor = (key) => (reopen && MODULE_PAGE[reopen.activity.module] === key ? reopen : null)
   const pageProps = {
-    analyzer: { onGenerateTestCases: sendToGenerator },
-    review: { onGenerateTestCases: sendToGenerator },
-    testCases: { handoff, onBackToAnalysis: handoff ? () => setCurrent('analyzer') : undefined },
+    analyzer: { onGenerateTestCases: sendToGenerator, reopen: reopenFor('analyzer') },
+    review: { onGenerateTestCases: sendToGenerator, reopen: reopenFor('review') },
+    testCases: { handoff, onBackToAnalysis: handoff ? () => setCurrent('analyzer') : undefined, reopen: reopenFor('testCases') },
+    bugs: { reopen: reopenFor('bugs') },
   }
 
   const currentLabel = NAV_ITEMS.find((item) => item.key === current)?.label ?? 'Dashboard'
@@ -98,7 +117,7 @@ function App() {
     <div className="shell">
       <a className="skip-link" href="#main">Skip to content</a>
 
-      <Sidebar items={NAV_ITEMS} current={current} onSelect={setCurrent} collapsed={sidebarCollapsed} />
+      <Sidebar items={NAV_ITEMS} current={current} onSelect={selectPage} collapsed={sidebarCollapsed} />
 
       <div className="shell-main">
         <TopBar
@@ -111,7 +130,11 @@ function App() {
         />
 
         <main id="main" className="content" tabIndex={-1}>
-          {current === 'dashboard' && <Dashboard features={FEATURES} onOpen={setCurrent} />}
+          {current === 'dashboard' && <Dashboard features={FEATURES} onOpen={selectPage} onViewActivity={(id) => { setHistoryScreen({ name: 'detail', id }); setCurrent('history') }} />}
+          {current === 'history' && (
+            <History screen={historyScreen} onScreen={setHistoryScreen} onStartModule={selectPage}
+              onContinue={(a, v) => openFromHistory(a, v, 'continue')} onRerun={(a, v) => openFromHistory(a, v, 'rerun')} />
+          )}
           {/* Every feature page stays mounted and is only hidden, so your input and
               results are still there when you come back to a page. */}
           {FEATURES.map(({ key, component: Page }) => (

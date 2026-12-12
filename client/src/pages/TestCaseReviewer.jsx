@@ -5,6 +5,9 @@ import Tabs from '../components/Tabs.jsx'
 import DocumentUpload from '../components/document/DocumentUpload.jsx'
 import { download } from '../utils/clipboard.js'
 import { fileName, reviewToMarkdown } from '../utils/exporters.js'
+import { titleFrom, useHistoryRecord } from '../components/history/useHistoryRecord.js'
+import ReopenBanner from '../components/history/ReopenBanner.jsx'
+import HistorySaveBar from '../components/history/HistorySaveBar.jsx'
 import {
   checkFileBeforeUpload, googleLinkProblem, urlErrorKind, TEST_CASE_EXTENSIONS, TEST_CASE_FORMATS_TEXT,
 } from '../utils/documentFormat.js'
@@ -25,7 +28,8 @@ const INPUT_TABS = [
 
 // Reviews existing test cases. Upload, a Google link or pasted text all become the
 // same test case text; the review call and its answer are unchanged.
-export default function TestCaseReviewer({ onGenerateTestCases }) {
+// reopen: a review opened from History ({ id, mode: 'continue'|'rerun', activity, version }).
+export default function TestCaseReviewer({ onGenerateTestCases, reopen }) {
   const [mode, setMode] = useState('paste')
   const [pasted, setPasted] = useState('')
   const [uploadSource, setUploadSource] = useState(null) // { text, label, confirmed, rowMap? } from the upload tab
@@ -36,6 +40,48 @@ export default function TestCaseReviewer({ onGenerateTestCases }) {
   const [result, setResult] = useState(null) // { data, sent: { testCases, requirement, label, rowMap? }, applied? }
   const [improve, setImprove] = useState(null) // null, or { status: loading | error | ready, error }
   const originalDialog = useRef(null)
+  const history = useHistoryRecord('testcase-review')
+  const [opened, setOpened] = useState(null)
+  const [seenReopen, setSeenReopen] = useState(null)
+
+  // Opened from History: the reviewed test cases go into the Paste Text tab, with the saved review.
+  if (reopen && reopen.id !== seenReopen) {
+    setSeenReopen(reopen.id)
+    const input = reopen.version?.inputSnapshot ?? {}
+    const saved = reopen.version?.resultSnapshot ?? {}
+    setMode('paste')
+    setPasted(String(input.casesText ?? ''))
+    setContext({ requirements: '', criteria: '', feature: '', ...(input.context ?? {}) })
+    const restored = saved.review ? {
+      data: { ...(saved.data ?? {}), review: saved.review, coverageAssessed: saved.coverageAssessed },
+      sent: { testCases: String(input.casesText ?? ''), requirement: String(input.requirement ?? ''), label: input.sourceLabel ?? 'saved test cases' },
+      ...(saved.improvement && { improvement: saved.improvement }),
+      ...(saved.applied && { applied: saved.applied }),
+    } : null
+    setResult(restored)
+    setStatus(restored ? 'done' : 'idle')
+    setError('')
+    setImprove(null)
+    setOpened(reopen)
+    history.adopt(reopen.activity, reopen.version, restored, String(input.casesText ?? ''))
+  }
+
+  // The reviewed test cases are kept as you gave them. Suggestions are saved as suggestions,
+  // and marked applied only for the ones you approved.
+  function saveToHistory(next, label, changeNote, key = next.sent.testCases, options) {
+    const accepted = new Set(next.appliedIds ?? [])
+    return history.save({
+      title: titleFrom(context.feature, context.requirements, `Review of ${next.sent.label}`), sourceType: mode === 'url' ? 'url' : mode === 'upload' ? 'document' : 'text',
+      status: 'completed', label, changeNote,
+      input: { casesText: next.sent.testCases, requirement: next.sent.requirement, context, sourceLabel: next.sent.label },
+      result: {
+        review: next.data.review, coverageAssessed: next.data.coverageAssessed, data: { warnings: next.data.warnings, meta: next.data.meta },
+        ...(next.improvement && { improvement: next.improvement }),
+        ...(next.applied && { applied: next.applied }),
+        suggestions: (next.improvement?.cases ?? []).filter((c) => c.changed).map((c) => ({ caseId: c.caseId, changeSummary: c.changeSummary, accepted: accepted.has(c.caseId) })),
+      },
+    }, next, key, options)
+  }
 
   // What the current tab would send.
   const source = mode === 'paste'
@@ -61,8 +107,11 @@ export default function TestCaseReviewer({ onGenerateTestCases }) {
     setError('')
     try {
       const data = await postJson('/api/test-cases/review', { testCases: sent.testCases, requirement: sent.requirement }, { timeoutMs: 5 * 60 * 1000 })
-      setResult({ data, sent })
+      const next = { data, sent }
+      setResult(next)
       setStatus('done')
+      const again = history.continues(sent.testCases)
+      saveToHistory(next, again ? 'Reviewed again' : 'Created', again ? 'Reviewed the same test cases again.' : '')
     } catch (err) {
       setError(err.message)
       setStatus('error') // the previous result, if any, stays on screen
@@ -79,7 +128,10 @@ export default function TestCaseReviewer({ onGenerateTestCases }) {
     if (!applied) return
     setPasted(text)
     setMode('paste')
-    setResult((current) => ({ ...current, applied: { count: applied, text } }))
+    const next = { ...result, applied: { count: applied, text }, appliedIds: [...acceptedIds] }
+    setResult(next)
+    // Only the improvements you approved are recorded as applied.
+    saveToHistory(next, 'Improvements applied', `You approved ${applied} suggested improvement${applied === 1 ? '' : 's'}. They were put in the Paste Text tab; the original test cases are unchanged.`, text, { sameActivity: true })
   }
 
   // Asks for rewrites only when you open the dialog. An answer already received is reused.
@@ -186,6 +238,9 @@ export default function TestCaseReviewer({ onGenerateTestCases }) {
           </div>
         </div>
       </form>
+
+      <ReopenBanner reopen={opened} canRerun={canReview} busy={reviewing} rerunLabel="Review again" onRerun={() => review()} onDismiss={() => setOpened(null)} />
+      {result && <HistorySaveBar history={history} dirty={false} />}
 
       {status === 'idle' && !result && (
         <div className="card empty-state">

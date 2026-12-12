@@ -43,13 +43,24 @@ export function htmlToBlocks(html) {
     text = null;
   };
 
-  const tokens = html.matchAll(/<(\/?)([a-z0-9]+)[^>]*>|([^<]+)/gi);
-  for (const [, closing, rawTag, chunk] of tokens) {
+  const links = []; // open <a> tags: a hyperlink's address is kept next to its text, so URLs can be found later
+  const tokens = html.matchAll(/<(\/?)([a-z0-9]+)([^>]*)>|([^<]+)/gi);
+  for (const [, closing, rawTag, attrs, chunk] of tokens) {
     if (chunk !== undefined) {
       if (text !== null) text += chunk;
       continue;
     }
     const tag = rawTag.toLowerCase();
+    if (tag === 'a') {
+      if (!closing) {
+        const href = /\bhref\s*=\s*"([^"]*)"/i.exec(attrs ?? '')?.[1];
+        links.push(href ? decodeEntities(href) : '');
+      } else {
+        const href = links.pop();
+        if (href && /^https?:\/\//i.test(href) && text !== null && !text.includes(href)) text += ` (${href})`;
+      }
+      continue;
+    }
     const inCellOrItem = current && (current.kind === 'cell' || current.kind === 'item');
 
     if (/^h[1-6]$/.test(tag)) {

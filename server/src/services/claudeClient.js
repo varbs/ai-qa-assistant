@@ -58,8 +58,16 @@ function toAppError(err) {
  * @param {object} [options.jsonSchema] If given, Claude must answer with JSON matching it.
  * @param {number} [options.maxTokens] Longest answer allowed. Defaults to the configured limit.
  * @param {object} [options.client]    Only used by tests to pass a fake SDK client.
+ * @param {Array<{mediaType: string, data: string}>} [options.attachments] Screenshots (PNG, JPEG)
+ *   or PDFs, base64-encoded, sent before the text. They are never stored.
  */
-export async function askClaude({ system, userMessage, effort = 'medium', jsonSchema, maxTokens, client }) {
+// An image or PDF as a content block Claude can read.
+function attachmentBlock({ mediaType, data }) {
+  const source = { type: 'base64', media_type: mediaType, data };
+  return mediaType === 'application/pdf' ? { type: 'document', source } : { type: 'image', source };
+}
+
+export async function askClaude({ system, userMessage, effort = 'medium', jsonSchema, maxTokens, client, attachments = [] }) {
   try {
     const anthropic = client ?? getSdkClient();
 
@@ -69,7 +77,7 @@ export async function askClaude({ system, userMessage, effort = 'medium', jsonSc
       model: config.claude.model,
       max_tokens: maxTokens ?? config.claude.maxTokens,
       system,
-      messages: [{ role: 'user', content: userMessage }],
+      messages: [{ role: 'user', content: attachments.length ? [...attachments.map(attachmentBlock), { type: 'text', text: userMessage }] : userMessage }],
       output_config: jsonSchema
         ? { effort, format: { type: 'json_schema', schema: jsonSchema } }
         : { effort },
