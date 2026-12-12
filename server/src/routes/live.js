@@ -47,8 +47,6 @@ export function createLiveRouter(aiService, { service = createLiveService(), gua
     if (list.length > service.LIMITS.maxUrls) throw new AppError(400, `Select at most ${service.LIMITS.maxUrls} URLs per run.`);
     if (req.body?.confirmed !== true) throw new AppError(400, 'Confirm that you have permission to inspect these websites.');
     const settings = normalizeSettings(req.body?.settings);
-    const browsers = await availableBrowsers();
-    if (!browsers[settings.browser]) throw new AppError(400, `The ${settings.browser} browser is not installed on this server. Choose Chromium.`);
     const credentials = settings.auth === 'account' ? readCredentials(req.body) : null;
     if (settings.auth === 'account' && !credentials) throw new AppError(400, 'Enter the test account, or choose "Public pages only".');
 
@@ -63,6 +61,9 @@ export function createLiveRouter(aiService, { service = createLiveService(), gua
     const domains = [...new Set(urls.map((u) => new URL(u.url).hostname.toLowerCase()))].sort();
     const confirmedDomains = Array.isArray(req.body?.domains) ? [...new Set(req.body.domains.map((d) => String(d).toLowerCase()))].sort() : [];
     if (domains.join(',') !== confirmedDomains.join(',')) throw new AppError(400, 'The confirmed domains do not match the selected URLs. Open the confirmation again.');
+    // Checked after the URLs, so a blocked address is always reported as blocked.
+    const browsers = await availableBrowsers();
+    if (!browsers[settings.browser]) throw new AppError(400, `The ${settings.browser} browser is not installed on this server. Choose Chromium.`);
     res.status(201).json({ run: service.start({ urls, settings, credentials }) });
   });
 
