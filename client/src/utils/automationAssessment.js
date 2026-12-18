@@ -2,7 +2,7 @@
 // the scenarios (with your overrides), never taken from the AI's own numbers.
 
 import { csvCell } from './exporters.js'
-import { buildTestCaseHandoff, GENERATOR_MAX_REQUIREMENT_CHARS } from './documentHandoff.js'
+import { buildTestCaseHandoff, GENERATOR_MAX_REQUIREMENT_CHARS, packBatches } from './documentHandoff.js'
 
 export const APPROACHES = ['Automation', 'Manual', 'Hybrid']
 export const RATINGS = ['High', 'Medium', 'Low']
@@ -65,8 +65,15 @@ export function assessmentToCsv(scenarios) {
  * (with criteria and sources, as from the Requirements tab), plus the scenarios
  * themselves, so each case keeps its approach, priority, feasibility and human steps.
  */
+// Each scenario gets one or two detailed cases. More than this in one request makes the
+// AI's answer too long to finish, so larger selections are sent in batches.
+export const MAX_SCENARIOS_PER_GENERATION = 8
+
 export function scenarioHandoff({ fileName, analysis, scenarios }) {
   if (scenarios.length === 0) return { error: 'Select at least one scenario.' }
+  if (scenarios.length > MAX_SCENARIOS_PER_GENERATION) {
+    return { tooLong: true, error: `Up to ${MAX_SCENARIOS_PER_GENERATION} scenarios fit in one generation, and ${scenarios.length} are selected.` }
+  }
   const requirementIds = [...new Set(scenarios.flatMap((s) => s.requirementRefs.filter((ref) => analysis.functional_requirements.some((r) => r.id === ref))))]
   const base = requirementIds.length
     ? buildTestCaseHandoff({ fileName, analysis, selectedIds: requirementIds })
@@ -76,7 +83,7 @@ export function scenarioHandoff({ fileName, analysis, scenarios }) {
   const lines = scenarios.map((s) => `- ${s.id} (${s.approach}, priority ${s.priority}, feasibility ${s.feasibility}, level ${s.level}${s.aiSuggested ? ', AI-suggested' : ''}): ${s.scenario}`)
   const requirement = `${base.requirement}\n\nScenarios from the Automation Assessment:\n${lines.join('\n')}`
   if (requirement.length > GENERATOR_MAX_REQUIREMENT_CHARS) {
-    return { error: 'The selected scenarios are too long for one generation. Select fewer and generate in batches.' }
+    return { tooLong: true, error: `The selected scenarios are too long for one generation (${requirement.length} of ${GENERATOR_MAX_REQUIREMENT_CHARS} characters).` }
   }
   return {
     ...base,
@@ -88,4 +95,16 @@ export function scenarioHandoff({ fileName, analysis, scenarios }) {
     })),
     origin: { ...base.origin, scenarioIds: scenarios.map((s) => s.id) },
   }
+}
+
+/**
+ * Like scenarioHandoff, but when the scenarios are too long for one generation it returns
+ * { error, batches: [{ ids, handoff }] }: consecutive groups that each fit, to send one at a time.
+ */
+export function scenarioHandoffInBatches({ fileName, analysis, scenarios }) {
+  const handoff = scenarioHandoff({ fileName, analysis, scenarios })
+  if (!handoff.tooLong) return handoff
+  const batches = packBatches(scenarios, (batch) => scenarioHandoff({ fileName, analysis, scenarios: batch }))
+    .map(({ items, handoff: h }) => ({ ids: items.map((s) => s.id), handoff: h }))
+  return { error: handoff.error, batches }
 }

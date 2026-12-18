@@ -4,8 +4,8 @@
 
 import { csvCell } from './exporters.js'
 import { blockText, extensionOf, MAX_FILE_BYTES } from './documentFormat.js'
-import { buildTestCaseHandoff } from './documentHandoff.js'
-import { scenarioHandoff } from './automationAssessment.js'
+import { buildTestCaseHandoff, packBatches } from './documentHandoff.js'
+import { scenarioHandoffInBatches } from './automationAssessment.js'
 
 export const SOURCE_EXTENSIONS = ['.pdf', '.docx', '.txt', '.md', '.markdown', '.xlsx']
 export const SOURCE_FORMATS_TEXT = 'PDF, DOCX, TXT, MD or XLSX'
@@ -174,11 +174,18 @@ export const sourcesLabel = (sources) => (sources.length === 1 ? sources[0].name
 export function requirementsHandoff({ consolidated, sources, selectedIds, scenarios, project }) {
   const fileName = sourcesLabel(sources)
   const chosen = scenarios.filter((s) => s.requirementRefs.some((ref) => selectedIds.includes(ref)))
-  const handoff = chosen.length
-    ? scenarioHandoff({ fileName, analysis: consolidated.analysis, scenarios: chosen })
-    : buildTestCaseHandoff({ fileName, analysis: consolidated.analysis, selectedIds })
-  if (handoff.error) return handoff
-  return { ...handoff, featureName: project || handoff.featureName }
+  const withName = (h) => (h.error ? h : { ...h, featureName: project || h.featureName })
+  if (chosen.length) {
+    const handoff = scenarioHandoffInBatches({ fileName, analysis: consolidated.analysis, scenarios: chosen })
+    return handoff.batches ? { ...handoff, batches: handoff.batches.map((b) => ({ ...b, handoff: withName(b.handoff) })) } : withName(handoff)
+  }
+  const build = (ids) => buildTestCaseHandoff({ fileName, analysis: consolidated.analysis, selectedIds: ids })
+  const handoff = build(selectedIds)
+  if (!handoff.tooLong) return withName(handoff)
+  // Keep the analysis order, so each batch is a run of neighbouring requirements.
+  const ordered = consolidated.analysis.functional_requirements.map((r) => r.id).filter((id) => selectedIds.includes(id))
+  const batches = packBatches(ordered, build).map(({ items, handoff: h }) => ({ ids: items, handoff: withName(h) }))
+  return { error: handoff.error, batches }
 }
 
 /** The traceability table as CSV. Formula-like cells are neutralized by csvCell. */

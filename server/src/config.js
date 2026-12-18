@@ -7,6 +7,9 @@ export const config = {
     // Upper limit on how many tokens Claude may write in one answer
     // (its hidden reasoning counts too). This caps the cost of a single call.
     maxTokens: Number(process.env.CLAUDE_MAX_TOKENS) || 16000,
+    // The Test Case Generator may need more: a batch of assessed scenarios gets one or two
+    // detailed cases each. Only as much as a request needs is asked for (see tokensFor).
+    generatorMaxTokens: Number(process.env.CLAUDE_GENERATOR_MAX_TOKENS) || 32000,
   },
   // Longest text a user may send us, in characters.
   maxInputChars: 10000,

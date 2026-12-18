@@ -4,6 +4,8 @@ import { Metric } from '../document/DocumentAnalysisResult.jsx'
 import { MODULES, PAGE_SIZES, STATUS_LABEL, SORTS, listActivities, listTags } from '../../utils/historyStore.js'
 import { EMPTY_FILTERS, formatDate, hasFilters } from '../../utils/historyView.js'
 import { ActionsMenu, FavoriteButton, ModuleBadge, Pagination, StatusBadge } from './parts.jsx'
+import { useProject } from '../projects/projectContext.js'
+import { useAllProjects } from '../projects/useAllProjects.js'
 
 const RANGES = { any: 'Any date', '1d': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days', '90d': 'Last 90 days' }
 
@@ -12,8 +14,12 @@ const RANGES = { any: 'Any date', '1d': 'Last 24 hours', '7d': 'Last 7 days', '3
  * bulk actions and pagination. view: 'active' | 'favorites' | 'archived'.
  * actions: { open, continueEditing, duplicate, exportItems, archive, restore, remove, toggleFavorite }
  */
-export default function HistoryList({ view, actions, reloadKey, busy, onStartModule }) {
-  const [filters, setFilters] = useState(EMPTY_FILTERS)
+export default function HistoryList({ view, actions, reloadKey, busy, onStartModule, initialFilters }) {
+  const { current } = useProject()
+  const { byId, list: allProjectList } = useAllProjects()
+  // History opens on the current project. "All projects" and the other projects are one choice away.
+  const startScope = { ...EMPTY_FILTERS, projectId: current?.id ?? 'all' }
+  const [filters, setFilters] = useState(() => ({ ...startScope, ...initialFilters }))
   const [searchInput, setSearchInput] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
@@ -49,7 +55,9 @@ export default function HistoryList({ view, actions, reloadKey, busy, onStartMod
   const data = state.data
   const items = data?.items ?? []
   const set = (patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1) }
-  const clearFilters = () => { setFilters(EMPTY_FILTERS); setSearchInput(''); setPage(1) }
+  const clearFilters = () => { setFilters((f) => ({ ...EMPTY_FILTERS, projectId: f.projectId })); setSearchInput(''); setPage(1) }
+  const projectName = (a) => (a.projectId ? byId[a.projectId]?.name ?? a.project : '')
+  const scopeName = filters.projectId === 'all' ? '' : filters.projectId === 'none' ? 'No project' : byId[filters.projectId]?.name ?? current?.name ?? 'this project'
   const pageIds = items.map((a) => a.id)
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.includes(id))
   const toggle = (id, on) => setSelected((s) => (on ? [...new Set([...s, id])] : s.filter((x) => x !== id)))
@@ -91,6 +99,12 @@ export default function HistoryList({ view, actions, reloadKey, busy, onStartMod
 
   return (
     <div className="history-list" aria-busy={loading}>
+      <p className={`project-scope ${filters.projectId === 'all' ? '' : 'project-scope-on'}`} role="status">
+        {filters.projectId === 'all'
+          ? <><strong>Scope: All projects.</strong> <span className="project-scope-hint">Showing history for all projects. Use the Project filter to narrow it.</span></>
+          : <><strong>Scope: <bdi>{scopeName}</bdi>.</strong> <span className="project-scope-hint">Showing {filters.projectId === 'none' ? 'activities saved before projects existed, or moved out of a project' : 'this project only'}.</span>{' '}
+            <button type="button" className="link-btn" onClick={() => set({ projectId: 'all' })}>Show all projects</button></>}
+      </p>
       {view === 'active' && (
         <div className="metric-grid history-metrics" aria-live="polite">
           <Metric label="Total Activities" value={counts.total} tone="blue" />
@@ -104,7 +118,7 @@ export default function HistoryList({ view, actions, reloadKey, busy, onStartMod
       {nothingSaved && view === 'active' ? (
         <div className="card empty-state">
           <Icon name="history" size={28} />
-          <strong>No saved activities yet</strong>
+          <strong>{filters.projectId === 'all' ? 'No saved activities yet' : 'No saved activities in this scope yet'}</strong>
           <p className="hint">Your analyses, generated test cases, reviews, bug reports and URL inspections appear here after you save or finish them.</p>
           <div className="history-start">
             <button type="button" className="btn btn-primary" onClick={() => onStartModule('analyzer')}>Analyze requirements</button>
@@ -133,9 +147,11 @@ export default function HistoryList({ view, actions, reloadKey, busy, onStartMod
               </select>
             </label>
             <label><span className="visually-hidden">Project</span>
-              <select className="input input-sm" value={filters.project} onChange={(e) => set({ project: e.target.value })}>
-                <option value="">All projects</option>
-                {data.projects.map((p) => <option key={p} value={p}>{p}</option>)}
+              <select className="input input-sm" value={filters.projectId} onChange={(e) => set({ projectId: e.target.value })}>
+                {current && <option value={current.id}>This project ({current.name})</option>}
+                <option value="all">All projects</option>
+                {allProjectList.filter((p) => p.id !== current?.id).map((p) => <option key={p.id} value={p.id}>{p.name}{p.archived ? ' (archived)' : ''}</option>)}
+                <option value="none">No project</option>
               </select>
             </label>
             {view !== 'archived' && (
@@ -209,7 +225,7 @@ export default function HistoryList({ view, actions, reloadKey, busy, onStartMod
                           {a.tags.length > 0 && <div className="history-tags">{a.tags.map((t) => <span key={t} className="badge badge-neutral"><Icon name="tag" size={11} /> {t}</span>)}</div>}
                         </td>
                         <td><ModuleBadge module={a.module} /></td>
-                        <td>{a.project || <span className="hint">—</span>}</td>
+                        <td>{projectName(a) || <span className="hint">No project</span>}</td>
                         <td><StatusBadge status={a.status} /></td>
                         <td>v{a.versionCount}</td>
                         <td><span title={formatDate(view === 'archived' ? a.archivedAt : a.updatedAt)}>{formatDate(view === 'archived' ? a.archivedAt : a.updatedAt, { short: true })}</span></td>
@@ -230,7 +246,7 @@ export default function HistoryList({ view, actions, reloadKey, busy, onStartMod
                       <ActionsMenu label={`Actions for "${a.title}"`} items={rowItems(a)} />
                     </div>
                     <div className="history-card-meta">
-                      <ModuleBadge module={a.module} /> <StatusBadge status={a.status} /> <span className="hint">v{a.versionCount} · {formatDate(a.updatedAt, { short: true })}{a.project ? ` · ${a.project}` : ''}</span>
+                      <ModuleBadge module={a.module} /> <StatusBadge status={a.status} /> <span className="hint">v{a.versionCount} · {formatDate(a.updatedAt, { short: true })}{projectName(a) ? ` · ${projectName(a)}` : ' · No project'}</span>
                     </div>
                     {a.tags.length > 0 && <div className="history-tags">{a.tags.map((t) => <span key={t} className="badge badge-neutral">{t}</span>)}</div>}
                   </li>

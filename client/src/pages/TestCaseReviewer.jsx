@@ -8,6 +8,7 @@ import { fileName, reviewToMarkdown } from '../utils/exporters.js'
 import { titleFrom, useHistoryRecord } from '../components/history/useHistoryRecord.js'
 import ReopenBanner from '../components/history/ReopenBanner.jsx'
 import HistorySaveBar from '../components/history/HistorySaveBar.jsx'
+import ProjectScopeBar from '../components/projects/ProjectScopeBar.jsx'
 import {
   checkFileBeforeUpload, googleLinkProblem, urlErrorKind, TEST_CASE_EXTENSIONS, TEST_CASE_FORMATS_TEXT,
 } from '../utils/documentFormat.js'
@@ -29,7 +30,7 @@ const INPUT_TABS = [
 // Reviews existing test cases. Upload, a Google link or pasted text all become the
 // same test case text; the review call and its answer are unchanged.
 // reopen: a review opened from History ({ id, mode: 'continue'|'rerun', activity, version }).
-export default function TestCaseReviewer({ onGenerateTestCases, reopen }) {
+export default function TestCaseReviewer({ onGenerateTestCases, reopen, projectNav }) {
   const [mode, setMode] = useState('paste')
   const [pasted, setPasted] = useState('')
   const [uploadSource, setUploadSource] = useState(null) // { text, label, confirmed, rowMap? } from the upload tab
@@ -184,6 +185,8 @@ export default function TestCaseReviewer({ onGenerateTestCases, reopen }) {
           </div>
         )}
       </div>
+
+      <ProjectScopeBar what="New reviews" {...projectNav} />
 
       <form className="card reviewer-input" onSubmit={review} aria-labelledby="rv-input-title">
         <h2 id="rv-input-title" className="card-title">Test Cases to Review</h2>

@@ -53,6 +53,9 @@ export function configureHistory(options = {}) {
   if (options.makeId) makeId = options.makeId
 }
 const db = () => (adapter ??= indexedDbAdapter())
+/** The same storage, for the project store. */
+export const storageAdapter = db
+export const LOCAL_USER_ID = LOCAL_USER
 
 // ---------- Cleaning input ----------
 
@@ -103,6 +106,18 @@ function pick(list, value, fallback) {
   return list.includes(value) ? value : fallback
 }
 
+/**
+ * A projectId must name a project of this user that is not archived. null means "no project".
+ * New work is never saved to a project that was archived or deleted in the meantime.
+ */
+async function checkProjectId(projectId) {
+  if (projectId === null || projectId === undefined || projectId === '') return null
+  const project = await db().get('projects', String(projectId))
+  if (!project || project.userId !== LOCAL_USER) throw new HistoryError('The selected project no longer exists. Choose another project, then save again.')
+  if (project.archived) throw new HistoryError(`"${project.name}" is archived. Restore it or choose another project, then save again.`)
+  return project.id
+}
+
 async function addVersion(activity, { input, result, label, changeNote, createdBy = 'You', createdAt }) {
   const versions = await db().byIndex('versions', 'activityId', activity.id)
   const versionNumber = versions.reduce((n, v) => Math.max(n, v.versionNumber), 0) + 1
@@ -131,7 +146,9 @@ export async function createActivity(data) {
     tags: normalizeTags(data.tags), favorite: Boolean(data.favorite), createdAt: stamp, updatedAt: stamp, archivedAt: null,
     currentVersionId: null, versionCount: 0, errorSummary: data.errorSummary ? cleanText(data.errorSummary, 500) : null,
     sourceType: pick(SOURCE_TYPES, data.sourceType, 'text'),
+    projectId: await checkProjectId(data.projectId),
   }
+  if (activity.projectId && !activity.project) activity.project = (await db().get('projects', activity.projectId)).name
   const version = await addVersion(activity, { ...data, label: data.label || 'Created', createdAt: stamp })
   activity.currentVersionId = version.id
   if (data.updatedAt && Date.parse(data.updatedAt) > Date.parse(stamp)) activity.updatedAt = new Date(data.updatedAt).toISOString()
@@ -144,6 +161,7 @@ export async function createActivity(data) {
 export async function saveVersion(activityId, data) {
   const activity = await getOwn(activityId)
   if (activity.status === 'archived') throw new HistoryError('Restore this activity from the Archive before saving to it.')
+  await checkProjectId(activity.projectId)
   const version = await addVersion(activity, data)
   const next = {
     ...activity, currentVersionId: version.id, versionCount: version.versionNumber, updatedAt: version.createdAt,
@@ -191,12 +209,14 @@ function inDateRange(iso, range, from, to) {
 }
 
 /**
- * Lists activities. query: { view: 'active'|'archived'|'favorites', search, module, status, project,
+ * Lists activities. query: { view: 'active'|'archived'|'favorites', search, module, status, project, projectId,
  * tag, range, from, to, favorite, sort, page, pageSize }.
- * counts and moduleCounts come from all saved activities, not from the page shown.
+ * projectId: a project id, 'none' for activities with no project, or 'all' / empty for every project.
+ * counts and moduleCounts come from all saved activities in that project scope, not from the page shown.
  */
 export async function listActivities(query = {}) {
-  const all = (await db().all('activities')).filter((a) => a.userId === LOCAL_USER)
+  const scope = query.projectId && query.projectId !== 'all' ? String(query.projectId) : null
+  const all = (await db().all('activities')).filter((a) => a.userId === LOCAL_USER && (!scope || (scope === 'none' ? !a.projectId : a.projectId === scope)))
   const view = ['archived', 'favorites'].includes(query.view) ? query.view : 'active'
   const search = cleanText(query.search, 200).toLowerCase()
   const tag = normalizeTag(query.tag).toLowerCase()
@@ -245,8 +265,8 @@ export async function listActivities(query = {}) {
 }
 
 /** The newest activities that are not archived, for the Dashboard. */
-export async function recentActivities(limit = 5) {
-  return (await listActivities({ sort: 'updated', pageSize: limit })).items
+export async function recentActivities(limit = 5, projectId = 'all') {
+  return (await listActivities({ sort: 'updated', pageSize: limit, projectId })).items
 }
 
 // ---------- Changing ----------
@@ -260,6 +280,11 @@ export async function updateActivity(id, changes) {
     if (!next.title) throw new HistoryError('The title cannot be empty.')
   }
   if ('project' in changes) next.project = cleanText(changes.project, LIMITS.projectLength)
+  // Moving an activity to another project is always a choice you make; nothing moves on its own.
+  if ('projectId' in changes) {
+    next.projectId = await checkProjectId(changes.projectId)
+    next.project = next.projectId ? (await db().get('projects', next.projectId)).name : next.project
+  }
   if ('tags' in changes) next.tags = normalizeTags(changes.tags)
   if ('favorite' in changes) next.favorite = Boolean(changes.favorite)
   next.updatedAt = now().toISOString()
@@ -315,7 +340,7 @@ export async function deleteActivities(ids) {
 export async function duplicateActivity(id) {
   const { activity, version } = await getActivity(id)
   return createActivity({
-    module: activity.module, title: `${activity.title} (copy)`.slice(0, LIMITS.titleLength), project: activity.project, sourceType: activity.sourceType,
+    module: activity.module, title: `${activity.title} (copy)`.slice(0, LIMITS.titleLength), project: activity.project, projectId: activity.projectId, sourceType: activity.sourceType,
     status: activity.status === 'archived' ? (activity.previousStatus ?? 'completed') : activity.status, tags: activity.tags, errorSummary: activity.errorSummary,
     input: version?.inputSnapshot, result: version?.resultSnapshot, label: 'Duplicated', changeNote: `Copied from "${activity.title}" version ${version?.versionNumber ?? 1}.`,
   })

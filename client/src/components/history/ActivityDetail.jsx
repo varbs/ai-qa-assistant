@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useAllProjects } from '../projects/useAllProjects.js'
 import Icon from '../Icon.jsx'
 import { LIMITS, MODULES, getActivity, normalizeTags } from '../../utils/historyStore.js'
 import { NOT_RECORDED, formatDate, formatSize, shown } from '../../utils/historyView.js'
@@ -227,8 +228,9 @@ function UrlSections({ input, result, activity, onRerun }) {
 }
 
 function DetailsEditor({ activity, onSave, busy }) {
+  const { list: projects } = useAllProjects()
   const [title, setTitle] = useState(activity.title)
-  const [project, setProject] = useState(activity.project)
+  const [projectId, setProjectId] = useState(activity.projectId ?? '')
   const [tagText, setTagText] = useState('')
   const [tags, setTags] = useState(activity.tags)
   const [error, setError] = useState('')
@@ -236,11 +238,17 @@ function DetailsEditor({ activity, onSave, busy }) {
     e.preventDefault()
     try { setTags(normalizeTags([...tags, tagText])); setTagText(''); setError('') } catch (err) { setError(err.message) }
   }
-  const changed = title !== activity.title || project !== activity.project || tags.join('|') !== activity.tags.join('|')
+  const changed = title !== activity.title || projectId !== (activity.projectId ?? '') || tags.join('|') !== activity.tags.join('|')
   return (
     <div className="history-editor">
       <label className="field">Title<input className="input" value={title} maxLength={LIMITS.titleLength} onChange={(e) => setTitle(e.target.value)} /></label>
-      <label className="field">Project<input className="input" value={project} maxLength={LIMITS.projectLength} onChange={(e) => setProject(e.target.value)} /></label>
+      <label className="field">Project
+        <select className="input" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <option value="">No project</option>
+          {projects.filter((p) => !p.archived || p.id === activity.projectId).map((p) => <option key={p.id} value={p.id}>{p.name}{p.archived ? ' (archived)' : ''}</option>)}
+        </select>
+        <span className="hint">Moving it changes only which project it belongs to. Its versions stay as they are.</span>
+      </label>
       <div className="field">
         <span>Tags</span>
         <div className="history-tags">
@@ -257,7 +265,7 @@ function DetailsEditor({ activity, onSave, busy }) {
         </form>
         {error && <p className="field-error" role="alert">{error}</p>}
       </div>
-      <button type="button" className="btn btn-primary" disabled={!changed || busy || !title.trim()} onClick={() => onSave({ title, project, tags })}>{busy ? 'Saving…' : 'Save details'}</button>
+      <button type="button" className="btn btn-primary" disabled={!changed || busy || !title.trim()} onClick={() => onSave({ title, tags, ...(projectId !== (activity.projectId ?? '') && { projectId: projectId || null }) })}>{busy ? 'Saving…' : 'Save details'}</button>
     </div>
   )
 }
@@ -322,7 +330,7 @@ export default function ActivityDetail({ id, version: chosenVersion, actions, re
         </div>
         <dl className="history-fields">
           <Field label="Module">{MODULES[activity.module]}</Field>
-          <Field label="Project">{activity.project}</Field>
+          <Field label="Project"><ProjectName activity={activity} /></Field>
           <Field label="Tags">{activity.tags.join(', ')}</Field>
           <Field label="Created">{formatDate(activity.createdAt)}</Field>
           <Field label="Last modified">{formatDate(activity.updatedAt)}</Field>
@@ -353,4 +361,11 @@ export default function ActivityDetail({ id, version: chosenVersion, actions, re
       )}
     </div>
   )
+}
+
+function ProjectName({ activity }) {
+  const { byId } = useAllProjects()
+  const p = activity.projectId ? byId[activity.projectId] : null
+  if (p) return <>{p.name}{p.archived ? ' (archived)' : ''}</>
+  return <>No project{activity.project ? ` (saved with the name "${activity.project}")` : ''}</>
 }

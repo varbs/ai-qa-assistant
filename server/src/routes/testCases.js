@@ -116,10 +116,18 @@ function metaOf(result) {
 }
 
 // Longer answers for more or more detailed cases, within the configured limit.
-function tokensFor(input) {
-  const perCase = { Brief: 350, Standard: 600, Detailed: 1000 }[input.detailLevel];
-  return Math.min(config.claude.maxTokens, Math.max(8000, (input.count ?? 15) * perCase + 3000));
+// Assessed scenarios get at least one case each, often two, and each case carries
+// automated checks or human validation, so they need more room per case.
+export function tokensFor(input) {
+  const scenarios = input.scenarios?.length ?? 0;
+  const perCase = { Brief: 350, Standard: 600, Detailed: 1000 }[input.detailLevel] + (scenarios ? 250 : 0);
+  const cases = Math.max(input.count ?? 15, scenarios * 2);
+  // The extra 4,000 leaves room for the model's reasoning, which counts toward the limit.
+  return Math.min(config.claude.generatorMaxTokens, Math.max(8000, cases * perCase + 4000));
 }
+
+const CUT_OFF = 'The AI answer was too long and got cut off. Ask for fewer test cases, choose a lower detail level, or send fewer requirements or scenarios at once.';
+const cutOff = (err) => (err instanceof AppError && /max_tokens/.test(err.details ?? '') ? new AppError(502, CUT_OFF, err.details) : err);
 
 /**
  * Asks with a strict JSON schema. If the API refuses the schema as too large
@@ -161,7 +169,7 @@ export function createTestCasesRouter(aiService) {
       effort: 'medium',
       jsonSchema: TEST_CASES_SCHEMA,
       maxTokens: tokensFor(input),
-    });
+    }).catch((err) => { throw cutOff(err); });
 
     const sourceText = sourceTextOf(input);
     const data = result.data;

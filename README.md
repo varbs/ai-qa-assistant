@@ -1,6 +1,6 @@
 # AI QA Assistant
 
-An AI-powered assistant for manual QA testers. Give it requirement documents, test cases or notes about a bug, and Claude returns a structured draft for you to review: a requirement analysis, an automation assessment, test cases, a test case review, a bug report, or a check of a live website against its requirements. Everything you save is kept in History, with versions.
+An AI-powered assistant for manual QA testers. Give it requirement documents, test cases or notes about a bug, and Claude returns a structured draft for you to review: a requirement analysis, an automation assessment, test cases, a test case review, a bug report, or a check of a live website against its requirements. Work is grouped into projects, and saved results are kept in History, with versions.
 
 The assistant supports the tester and does not replace them. It works only from the text you give it, asks when information is missing, and never claims that anything was tested or verified.
 
@@ -8,10 +8,11 @@ Built with React + Vite, Node.js + Express, and the Claude API.
 
 ## Features
 
-QA Copilot has five tools and a History module. Open them from the sidebar or from the Dashboard.
+QA Copilot has five tools, a History module and Projects. Open them from the sidebar or from the Dashboard. The sidebar groups them as **Workspace** (Dashboard, Projects) and **QA tools**. The tools group also has an **Automation Assessment** shortcut, which opens that part of the Requirement Analyzer.
 
 | Feature | You give it | You get back |
 | --- | --- | --- |
+| [Projects](#projects) | A name, platforms and optional environment URLs | A workspace per product or release. Every tool saves new work to the current project |
 | [Dashboard](#dashboard) | Nothing | Quick links to each tool, and your five most recent activities |
 | [Requirement Analyzer](#requirement-analyzer) | Requirement documents, Google links or pasted text | Requirements, acceptance criteria, gaps, risks, conflicts and duplicates, an automation assessment, and an optional live website check |
 | [Test Case Generator](#test-case-generator) | A requirement or user story | Editable test cases you can extend, regenerate and export |
@@ -19,13 +20,25 @@ QA Copilot has five tools and a History module. Open them from the sidebar or fr
 | [Bug Report Assistant](#bug-report-assistant) | Notes about a bug, screenshots and the environment | An editable bug report with suggested severity and priority, a quality score and similar saved reports |
 | [History](#history) | Nothing: it records what you do | Every saved result, with versions, compare, tags, archive and export |
 
+### Projects
+
+A project groups the work for one product or release. The **project selector** in the top bar shows the current project and switches it. The choice is remembered in this browser. Every QA tool shows a note such as "Project: Checkout" and saves new work to that project. With no project chosen, the tools still run but nothing is saved to History until you choose or create one. If the tools have open results, switching asks first, because it closes them.
+
+- **Projects page:** totals for projects that are not archived (projects, active projects, test cases, bug reports), search, a status filter (including Archived), sorting, and a grid or list view that is remembered. Each card's menu opens, edits, duplicates, archives or deletes the project.
+- **Create Project:** name (required, up to 60 characters, unique), description, application type, status, platforms (at least one), icon, color and optional Development, Staging and Production URLs. URLs must be full http(s) addresses without a user name or password. They are stored as configuration only: QA Copilot never opens them by itself.
+- **Project overview:** totals for requirements, test cases and bug reports, Quick Actions that open a tool with this project selected, recent activity, recent test cases and recent bug reports. Tabs list this project's saved requirements, test cases, automation assessments, bug reports and History. **Test Suites, Test Executions and Documents are marked Coming soon**, and test execution totals show "—", because QA Copilot does not record them yet.
+- **Settings:** general details, environment URLs, preferences (default browser, viewport, environment and framework, with a warning when Production is the default), export of this project's data as JSON or CSV, archive and restore, and delete.
+- **Duplicate** copies the settings only, not the saved work. **Archive** hides the project and keeps its data. **Delete** lists what will be removed and asks you to type the project name. It removes the project's History activities, their versions and its bug reports, and cannot be undone.
+- **Earlier work:** if you used QA Copilot before projects existed, the Projects page offers a backup download and a button that moves that work into a project named "Default project". Nothing moves until you click it, and nothing is deleted.
+- History opens on the current project, with a Project filter for All projects, any other project, or work with no project. An activity can be moved to another project from its detail page.
+
 ### Dashboard
 
 The home page.
 
 - **Quick Start** buttons open each tool.
 - **AI Tools** cards say what each tool does, in the order you would usually use them.
-- **Recent Activity** lists your five latest activities that are not archived, with their module, status and how long ago they changed. **View** opens the activity, and **View All History** opens History.
+- **Recent Activity** lists your five latest activities in the current project that are not archived, with their module, status and how long ago they changed. **View** opens the activity, and **View All History** opens History.
 - **Rules the assistant follows** lists what the AI will and won't do.
 
 ### Requirement Analyzer
@@ -55,6 +68,8 @@ Finds what your requirements say, what is unclear, and what to ask before testin
 - **Duplicate decisions.** You decide whether each likely duplicate is a real duplicate. Your decisions are kept when you analyze again.
 - **Automation Assessment.** Each scenario is sorted into Automation, Hybrid or Manual, with priority, feasibility, test level and the steps that still need a person. You can change the approach of any scenario.
 - **Generate test cases.** Selected requirements or scenarios go to the Test Case Generator with their links kept.
+  - One generation takes up to 8 scenarios and 10,000 characters of requirement text. A larger selection is split into batches that fit.
+  - Send one batch, select **Back to analysis** in the generator, then send the next. Batches you have sent are marked.
 - **Export** the results as Markdown or JSON, or copy them.
 
 **Document + Live URL Analysis**
@@ -141,10 +156,10 @@ Turns notes about a bug into a clear, reproducible report.
 
 ### History
 
-One place for everything you have done in the app. It is kept in this browser (IndexedDB) and works without a server database.
+One place for everything you have done in the app. It is kept in this browser (IndexedDB) and works without a server database. New activities are saved to the current project.
 
 - **What is saved.**
-  - **Automatically:** each finished analysis, automation assessment, set of generated test cases, review, bug report draft and URL inspection. A failed URL inspection or analysis is saved too, with its error.
+  - **Automatically, when a project is selected:** each finished analysis, automation assessment, set of generated test cases, review, bug report draft and URL inspection. A failed URL inspection or analysis is saved too, with its error.
   - **On request:** when you change a result (edit test cases, approve improvements, save a bug report, change a duplicate decision or approach), the bar under the result offers **Save changes to History**.
 - **Versions.**
   - Every save becomes a new, numbered version, and versions are never overwritten.
@@ -233,6 +248,7 @@ cd server && npx playwright install chromium
 | `CLAUDE_MODEL` | Which Claude model to use. `.env.example` starts you on the cheaper `claude-haiku-5-5`. | `claude-opus-5-5` |
 | `CLAUDE_MAX_TOKENS` | Upper limit on the length of one answer, which caps the cost of one call | `16000` |
 | `CLAUDE_DOCUMENT_MAX_TOKENS` | Upper limit for one document analysis answer | `32000` |
+| `CLAUDE_GENERATOR_MAX_TOKENS` | Upper limit for one Test Case Generator answer. Each request asks only for what it needs, based on the number of cases, detail level and scenarios | `32000` |
 | `LIVE_URL_ALLOWLIST` | Comma-separated `host` or `host:port` entries that the Live URL check may open even though they are private addresses, such as a local staging server | none |
 | `PORT` | Port of the API server | `3001` |
 
@@ -243,7 +259,7 @@ npm test          # server and client tests
 npm run check     # lint, build the frontend, then all tests
 ```
 
-There are 272 tests (200 server, 72 client). They never call the real Claude API: a fake AI returns fixed answers, so tests are free and give the same result every time. They cover:
+There are 290 tests (202 server, 88 client). They never call the real Claude API: a fake AI returns fixed answers, so tests are free and give the same result every time. They cover:
 
 - Every route: valid input, empty, missing, non-text and too-long input, and AI failures.
 - The checks on AI answers: invented quotes, unknown test case IDs, verdicts that contradict findings, invented environment details, and "verified" claims.
@@ -253,6 +269,8 @@ There are 272 tests (200 server, 72 client). They never call the real Claude API
 - Documents and links: extraction from PDF, DOCX, XLSX and text, Google links, and private-file handling.
 - Live URL check: blocked addresses (SSRF), redirects, read-only mode, approvals, pause and stop, and password masking. These use a real Chromium and are skipped if it isn't installed.
 - History: saving, versions, compare, restore, search, filters, sorting, pagination, counts, archive, delete, tags, export, secret masking and the bug report import.
+- Projects: validation, unique names, counts, archive, restore, duplicate, delete, export, the current project and moving earlier work into a project.
+- Batches: a large selection is split in order, each batch fits, and the answer limit grows with the number of scenarios.
 
 GitHub Actions runs `lint`, `build` and all tests on every push (see `.github/workflows/ci.yml`). It needs no API key.
 
@@ -260,13 +278,15 @@ GitHub Actions runs `lint`, `build` and all tests on every push (see `.github/wo
 
 Sample inputs for each feature, with what a good result looks like, are in [docs/examples.md](docs/examples.md).
 
+To try the Requirement Analyzer with a whole document, upload [Toolshop_Requirements_Spec.md](docs/samples/Toolshop_Requirements_Spec.md). It is a practice specification for the Toolshop demo store, with some requirements left vague on purpose. Parts of it, such as the checkout steps, were not checked against the site.
+
 ## Project structure
 
 ```
 client/                 React + Vite frontend
-  src/pages/            One page per feature, plus the dashboard and History
-  src/components/       Shared parts, and one folder per area (sources, document, live, bugs, history)
-  src/utils/            Exports, parsing, bug storage, and the History store (historyStore.js)
+  src/pages/            One page per feature, plus the Dashboard, Projects and History
+  src/components/       Shared parts, and one folder per area (sources, document, live, bugs, history, projects)
+  src/utils/            Exports, parsing, and browser storage (historyStore.js, projectStore.js, bugStore.js)
   tests/                Client tests
 server/                 Express API
   src/routes/           One route per feature
@@ -276,6 +296,7 @@ server/                 Express API
   src/documents/        Text and structure extraction from files and Google links
   src/live/             Live URL check: address guard, proxy and Playwright runner
   tests/                Server tests, with sample AI answers in tests/fixtures
+docs/                   Example inputs, and a sample requirements document in docs/samples
 ```
 
 ## Known limitations
@@ -283,11 +304,11 @@ server/                 Express API
 - **AI output can be wrong.** The checks catch invented quotes and some inconsistencies, but not every mistake. Review every result before you use it.
 - **Coverage is not guaranteed.** The generator and reviewer work only from the requirement you paste. They cannot know about rules that aren't written down.
 - **Nothing is executed.** The assistant does not run tests or reproduce bugs. It cannot confirm that a test passes or a bug exists.
-- **History is kept in this browser only.** It lives in IndexedDB, so it is not shared between browsers or computers, and clearing site data removes it. Export anything important. There are no user accounts yet, so everyone who uses the same browser profile sees the same History. A server database (SQLite) is planned.
+- **Projects and History are kept in this browser only.** They live in IndexedDB, and saved bug reports in local storage, so they are not shared between browsers or computers, and clearing site data removes them. Export anything important. There are no user accounts yet, so everyone who uses the same browser profile sees the same projects and History. A server database is planned but not built.
 - **The Live URL check sees only what it can open.** It does not run tests. Pages behind sign-in need a test account, and a screenshot is kept on the server for one hour only.
 - **No sign-in or rate limiting.** It is built to run locally for one person. Don't put it on the public internet as it is, because anyone could use your API key through it.
 - **Data privacy.** Your text is sent to the Claude API. Don't paste customer data, passwords or confidential production data unless your organization approves it.
-- **Response time and cost.** One request takes about 10 to 90 seconds and costs a few cents, depending on the model and the length of the input.
+- **Response time and cost.** One request takes about 10 to 90 seconds and usually costs a few cents, depending on the model and the length of the input. Long documents and full scenario batches can cost more.
 
 ## Roadmap
 
@@ -303,4 +324,5 @@ server/                 Express API
 10. Bug Report Assistant redesign, with saved reports
 11. Document + Live URL Analysis with Playwright
 12. History module (browser storage)
-13. Next: History in a SQLite database with user accounts
+13. Projects workspace (browser storage), and batches for large test case selections
+14. Next: move projects, History and bug reports to a server database. SQLite with user accounts is the proposed design

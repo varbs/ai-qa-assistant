@@ -53,6 +53,7 @@ export function shown(value) {
 /** The default filters of the main list. Used by "Clear filters". */
 export const EMPTY_FILTERS = { search: '', module: 'all', status: 'all', project: '', tag: '', range: 'any', favorite: false, sort: 'updated' }
 
+// The project scope is not a filter to clear: it is shown and changed on its own.
 export function hasFilters(filters) {
   return Object.entries(EMPTY_FILTERS).some(([k, v]) => k !== 'sort' && filters[k] !== v)
 }

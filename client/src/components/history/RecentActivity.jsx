@@ -3,21 +3,26 @@ import Icon from '../Icon.jsx'
 import { recentActivities } from '../../utils/historyStore.js'
 import { formatDate, relativeTime } from '../../utils/historyView.js'
 import { ModuleBadge, StatusBadge } from './parts.jsx'
+import { useProject } from '../projects/projectContext.js'
 
-/** The Dashboard card: the five latest activities that are not archived. */
+/** The Dashboard card: the five latest activities that are not archived, in the current project (or all, with none chosen). */
 export default function RecentActivity({ onView, onViewAll }) {
+  const { currentId, current } = useProject()
   const [state, setState] = useState({ items: null, error: '' })
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     let live = true
-    recentActivities(5).then((items) => { if (live) setState({ items, error: '' }) }, (err) => { if (live) setState({ items: null, error: err.message }) })
+    recentActivities(5, currentId ?? 'all').then((items) => { if (live) setState({ items, error: '' }) }, (err) => { if (live) setState({ items: null, error: err.message }) })
     return () => { live = false }
-  }, [retry])
+  }, [retry, currentId])
 
   return (
     <section className="card section recent-activity" aria-labelledby="recent-title">
       <div className="section-head">
-        <h2 id="recent-title" className="card-title">Recent Activity</h2>
+        <div>
+          <h2 id="recent-title" className="card-title">Recent Activity</h2>
+          <p className="hint">{current ? <>Project: <bdi>{current.name}</bdi></> : 'All projects'}</p>
+        </div>
         <button type="button" className="btn btn-sm" onClick={onViewAll}><Icon name="history" size={14} /> View All History</button>
       </div>
       {state.error ? (

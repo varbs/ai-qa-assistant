@@ -45,7 +45,7 @@ export function buildTestCaseHandoff({ fileName, analysis, selectedIds }) {
   ].join('\n')
 
   if (requirement.length > GENERATOR_MAX_REQUIREMENT_CHARS) {
-    return { error: `The selected requirements are too long for one generation (${requirement.length} of ${GENERATOR_MAX_REQUIREMENT_CHARS} characters). Select fewer requirements and generate in batches.` }
+    return { tooLong: true, error: `The selected requirements are too long for one generation (${requirement.length} of ${GENERATOR_MAX_REQUIREMENT_CHARS} characters). Select fewer requirements and generate in batches.` }
   }
 
   const criteria = analysis.acceptance_criteria.filter((c) => selectedIds.includes(c.requirement_id))
@@ -68,4 +68,25 @@ export function buildTestCaseHandoff({ fileName, analysis, selectedIds }) {
       sourceRefs,
     },
   }
+}
+
+/**
+ * Splits items into consecutive batches whose generator input fits, keeping their order.
+ * build(items) returns a handoff or { error }. Returns [{ items, handoff }]. A single item
+ * that is too long on its own gets a batch of its own, with the error in its handoff.
+ */
+export function packBatches(items, build) {
+  const batches = []
+  let current = []
+  for (const item of items) {
+    const next = [...current, item]
+    if (current.length && build(next).error) {
+      batches.push(current)
+      current = [item]
+    } else {
+      current = next
+    }
+  }
+  if (current.length) batches.push(current)
+  return batches.map((batch) => ({ items: batch, handoff: build(batch) }))
 }

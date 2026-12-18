@@ -18,6 +18,8 @@ import { fileName } from '../utils/exporters.js'
 import { titleFrom, useHistoryRecord } from '../components/history/useHistoryRecord.js'
 import ReopenBanner from '../components/history/ReopenBanner.jsx'
 import HistorySaveBar from '../components/history/HistorySaveBar.jsx'
+import ProjectScopeBar from '../components/projects/ProjectScopeBar.jsx'
+import { useProject } from '../components/projects/projectContext.js'
 
 const EMPTY_INPUT = {
   description: '', platform: '', preconditions: '', steps: '',
@@ -56,7 +58,8 @@ async function imageOpens(file) {
 }
 
 // reopen: a bug report opened from History ({ id, mode: 'continue'|'rerun', activity, version }).
-export default function BugReportAssistant({ reopen }) {
+export default function BugReportAssistant({ reopen, projectNav }) {
+  const { currentId } = useProject()
   const [tab, setTab] = useState('workspace')
   const [input, setInput] = useState(EMPTY_INPUT)
   const [files, setFiles] = useState([])
@@ -110,7 +113,8 @@ export default function BugReportAssistant({ reopen }) {
 
   function reload() {
     try {
-      setStore({ status: 'ready', reports: listReports(), error: '' })
+      // Bug Report History shows the current project's reports only.
+      setStore({ status: 'ready', reports: currentId ? listReports().filter((r) => r.projectId === currentId) : [], error: '' })
     } catch (err) {
       setStore({ status: 'error', reports: [], error: err.message })
     }
@@ -119,6 +123,8 @@ export default function BugReportAssistant({ reopen }) {
     let live = true
     Promise.resolve().then(() => { if (live) reload() })
     return () => { live = false }
+    // Runs once: the page starts fresh (a new key) whenever the current project changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   // Free the image previews when the page closes.
   useEffect(() => () => filesRef.current.forEach((f) => f.url && URL.revokeObjectURL(f.url)), [])
@@ -236,7 +242,9 @@ export default function BugReportAssistant({ reopen }) {
   function save() {
     try {
       const wasSaved = Boolean(draft.report.id)
-      const result = saveReport(draft.report)
+      if (!wasSaved && !currentId) { flash('Choose or create a project first. The report is not saved yet.'); return }
+      // A report keeps the project it was first saved to.
+      const result = saveReport(wasSaved ? draft.report : { ...draft.report, projectId: currentId })
       setDraft((d) => ({ ...d, report: { ...d.report, id: result.id, createdAt: result.createdAt, status: result.status } }))
       setSaved({ id: result.id, updated: wasSaved })
       reload()
@@ -298,6 +306,8 @@ export default function BugReportAssistant({ reopen }) {
         </div>
         {tab === 'workspace' && <div className="page-actions"><button type="button" className="btn" onClick={clearForm} disabled={!hasInput}><Icon name="close" /> Clear Form</button></div>}
       </div>
+
+      <ProjectScopeBar what="New bug reports" {...projectNav} />
 
       <Tabs tabs={TABS.map((t) => (t.key === 'history' && store.status === 'ready' ? { ...t, count: store.reports.length } : t))} value={tab} onChange={setTab} idPrefix="bug" label="Bug Report Assistant" variant="line" />
 

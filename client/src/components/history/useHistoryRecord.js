@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { saveActivity } from '../../utils/historyStore.js'
+import { useProject } from '../projects/projectContext.js'
 
 /**
  * Connects one module page to History.
@@ -9,14 +10,23 @@ import { saveActivity } from '../../utils/historyStore.js'
  * the save starts a new activity instead of adding a version to the old one.
  * adopt() continues an activity opened from History. reset() makes the next save a new activity.
  * A History failure never blocks the module: it is shown next to the result with a retry.
+ * New activities go to the current project. With no project chosen nothing is saved: the bar
+ * asks you to choose one, and Retry saves to it.
  */
 export function useHistoryRecord(module) {
+  const { currentId, registerWork } = useProject()
+  const workKey = useId()
   const lastRef = useRef(null)
   const chainRef = useRef(Promise.resolve(null))
   // gen changes when the page opens another activity or starts over, so older saves still in flight
   // do not decide where the next save goes.
   const [record, setRecord] = useState({ gen: 0, activityId: null, versionNumber: 0, marker: undefined, key: undefined, opened: false })
   const [state, setState] = useState({ saving: false, error: '' })
+
+  // Tells the project switcher that this page holds open work.
+  const open = record.activityId !== null || state.saving || Boolean(state.error)
+  useEffect(() => { registerWork(`${module}:${workKey}`, open) }, [registerWork, module, workKey, open])
+  useEffect(() => () => registerWork(`${module}:${workKey}`, false), [registerWork, module, workKey])
 
   // Saves run one after another, so two quick saves (an inspection, then its comparison) go to
   // the same activity instead of starting two.
@@ -28,8 +38,12 @@ export function useHistoryRecord(module) {
     const run = chainRef.current.then(async (last) => {
       const current = last && last.gen === base.gen ? last : base
       const same = current.activityId && (sameActivity || key === current.key)
+      if (!same && !currentId) {
+        setState({ saving: false, error: 'Not saved to History: no project is selected. Choose or create a project, then select Retry.' })
+        return last
+      }
       try {
-        const { activity, version } = await saveActivity(same ? current.activityId : null, { module, ...data })
+        const { activity, version } = await saveActivity(same ? current.activityId : null, { module, projectId: currentId, ...data })
         setRecord((r) => (r.gen === base.gen ? { ...r, activityId: activity.id, versionNumber: version.versionNumber, marker, key, opened: false } : r))
         setState({ saving: false, error: '' })
         return { gen: base.gen, activityId: activity.id, key }

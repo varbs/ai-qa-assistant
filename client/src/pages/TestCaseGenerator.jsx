@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { postJson } from '../api/client.js'
 import { titleFrom, useHistoryRecord } from '../components/history/useHistoryRecord.js'
 import HistorySaveBar from '../components/history/HistorySaveBar.jsx'
+import ProjectScopeBar from '../components/projects/ProjectScopeBar.jsx'
 import ReopenBanner from '../components/history/ReopenBanner.jsx'
 import Icon from '../components/Icon.jsx'
 import { download, copyText } from '../utils/clipboard.js'
@@ -42,7 +43,7 @@ const summaryOf = (cases) => cases.map((tc) => ({ id: tc.id, scenario: tc.scenar
 const FORM_KEYS = ['featureName', 'requirement', 'criteria', 'instructions', 'categories', 'detailLevel', 'format', 'count']
 
 // reopen: an activity opened from History ({ id, mode: 'continue'|'rerun', activity, version }).
-export default function TestCaseGenerator({ handoff, onBackToAnalysis, reopen }) {
+export default function TestCaseGenerator({ handoff, onBackToAnalysis, reopen, projectNav }) {
   const origin = handoff?.origin
   const [form, setForm] = useState(() => initialForm(handoff))
   const [status, setStatus] = useState('idle') // idle | generating | more | error | done
@@ -181,6 +182,7 @@ export default function TestCaseGenerator({ handoff, onBackToAnalysis, reopen })
     <section className="page">
       <h1>Test Case Generator</h1>
       <p className="hint">Generate test scenarios with AI assistance: positive, negative, boundary, edge, validation and regression.</p>
+      <ProjectScopeBar what="New test cases" {...projectNav} />
 
       {origin && (
         <div className="card trace-banner">

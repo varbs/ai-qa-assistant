@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  withOverrides, assessmentCounts, filterScenarios, EMPTY_FILTERS, assessmentToCsv, scenarioHandoff,
+  withOverrides, assessmentCounts, filterScenarios, EMPTY_FILTERS, assessmentToCsv, scenarioHandoff, scenarioHandoffInBatches,
 } from '../src/utils/automationAssessment.js';
 import { testCasesToCsv } from '../src/utils/exporters.js';
 import { cloneAssessment } from '../../server/tests/fixtures/sampleAssessment.js';
@@ -75,4 +75,32 @@ test('test case CSV adds approach columns only for assessed cases', () => {
   const csv = testCasesToCsv([{ ...base, scenarioId: 'S-2', testingApproach: 'Hybrid', automationLevel: 'UI', automatedChecks: ['Assert error'], humanValidation: ['Judge wording'] }]);
   assert.match(csv.split('\r\n')[0], /"Scenario ID","Testing Approach","Automation Level","Intended for Automation","Automated Checks","Human Validation"$/);
   assert.match(csv.split('\r\n')[1], /"S-2","Hybrid","UI","Yes","Assert error","Judge wording"$/);
+});
+
+test('a selection too long for one generation is split into batches that each fit, in order', () => {
+  const analysis = cloneDocumentAnalysis();
+  const base = withOverrides(scenarios(), {})[0];
+  // 40 long scenarios: far more than one generation (10,000 characters) can take.
+  const many = Array.from({ length: 40 }, (_, i) => ({ ...base, id: `S-${i + 1}`, scenario: `Scenario ${i + 1}: ${'checks the order total and the receipt email '.repeat(8)}` }));
+  const result = scenarioHandoffInBatches({ fileName: 'Toolshop.md', analysis, scenarios: many });
+  assert.match(result.error, /one generation/);
+  assert.ok(result.batches.length > 1);
+  assert.deepEqual(result.batches.flatMap((b) => b.ids), many.map((s) => s.id), 'every scenario is in exactly one batch, in order');
+  for (const b of result.batches) {
+    assert.equal(b.handoff.error, undefined);
+    assert.ok(b.handoff.requirement.length <= 10000);
+    assert.ok(b.ids.length <= 8, 'at most 8 scenarios per batch, so the answer can finish');
+    assert.deepEqual(b.handoff.origin.scenarioIds, b.ids);
+  }
+  // A selection that fits is sent as one handoff, as before.
+  const small = scenarioHandoffInBatches({ fileName: 'Toolshop.md', analysis, scenarios: many.slice(0, 2) });
+  assert.equal(small.batches, undefined);
+  assert.deepEqual(small.origin.scenarioIds, ['S-1', 'S-2']);
+});
+
+test('more than 8 short scenarios are still split, so the AI answer is not cut off', () => {
+  const base = withOverrides(scenarios(), {})[0];
+  const many = Array.from({ length: 23 }, (_, i) => ({ ...base, id: `S-${i + 1}`, scenario: `Short check ${i + 1}` }));
+  const result = scenarioHandoffInBatches({ fileName: 'Toolshop.md', analysis: cloneDocumentAnalysis(), scenarios: many });
+  assert.deepEqual(result.batches.map((b) => b.ids.length), [8, 8, 7]);
 });

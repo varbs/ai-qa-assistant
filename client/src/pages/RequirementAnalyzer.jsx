@@ -10,6 +10,8 @@ import Tabs from '../components/Tabs.jsx'
 import { sourceSnapshot, titleFrom, useHistoryRecord } from '../components/history/useHistoryRecord.js'
 import ReopenBanner from '../components/history/ReopenBanner.jsx'
 import HistorySaveBar from '../components/history/HistorySaveBar.jsx'
+import ProjectScopeBar from '../components/projects/ProjectScopeBar.jsx'
+import { useProject } from '../components/projects/projectContext.js'
 import { googleLinkKind } from '../utils/documentFormat.js'
 import {
   DEFAULT_OPTIONS, EMPTY_FINDINGS, comparisonPayload, consolidate, sourceFileProblem, usableSources,
@@ -28,9 +30,12 @@ const PRIVATE_MESSAGE = 'This file is private. Signing in to Google is not suppo
 const sourceKey = (list) => list.map((s) => `${s.kind}:${s.url ?? s.name}`).sort().join('|')
 
 // reopen: an analysis or automation assessment opened from History.
-export default function RequirementAnalyzer({ onGenerateTestCases, reopen }) {
-  const [project, setProject] = useState('')
-  const [projects, setProjects] = useState([])
+export default function RequirementAnalyzer({ onGenerateTestCases, reopen, projectNav, automationRequest }) {
+  // New analyses are saved to the current project; its name titles them.
+  const project = useProject().current?.name ?? ''
+  const [automationNotice, setAutomationNotice] = useState(false)
+  const [seenAutomation, setSeenAutomation] = useState(null)
+  const [focusTab, setFocusTab] = useState(null)
   const [sources, setSources] = useState([])
   const [scope, setScope] = useState('all')
   const [options, setOptions] = useState(DEFAULT_OPTIONS)
@@ -50,11 +55,24 @@ export default function RequirementAnalyzer({ onGenerateTestCases, reopen }) {
   // Opened from History: the sources come back from their saved text (files are not stored),
   // with the saved results. Analyzing again uses that text, so nothing has to be uploaded.
   // A URL inspection brings back its documents here; the URLs and settings go to the live screen.
+  // The Automation Assessment entry in the sidebar opens the assessment of the current results,
+  // or explains how to get one. It is not a separate tool.
+  if (automationRequest && automationRequest !== seenAutomation) {
+    setSeenAutomation(automationRequest)
+    setMode('multi')
+    if (run?.status === 'done') {
+      setView('results')
+      setFocusTab({ id: automationRequest, tab: 'assessment' })
+      setAutomationNotice(false)
+    } else {
+      setView('sources')
+      setAutomationNotice(true)
+    }
+  }
   if (reopen && reopen.id !== seenReopen && reopen.activity.module === 'url-inspection') {
     setSeenReopen(reopen.id)
     const input = reopen.version?.inputSnapshot ?? {}
     setSources((input.sources ?? []).filter((x) => x?.document).map((x) => ({ ...x, use: x.use !== false, status: 'extracted', error: '', step: '' })))
-    setProject(reopen.activity.project || '')
     setRun(null)
     setView('sources')
     setMode('live')
@@ -66,7 +84,6 @@ export default function RequirementAnalyzer({ onGenerateTestCases, reopen }) {
     const saved = reopen.version?.resultSnapshot ?? {}
     const restored = (input.sources ?? []).filter((x) => x?.document).map((x) => ({ ...x, use: x.use !== false, status: 'extracted', error: '', step: '' }))
     setSources(restored)
-    setProject(reopen.activity.project || input.project || '')
     if (input.options) setOptions({ ...DEFAULT_OPTIONS, ...input.options })
     setMode('multi')
     const restoredRun = saved.consolidated ? {
@@ -251,7 +268,6 @@ export default function RequirementAnalyzer({ onGenerateTestCases, reopen }) {
     const chosen = usable
     if (chosen.length === 0) return
     const opts = { ...options }
-    if (project.trim() && !projects.includes(project.trim())) setProjects((list) => [...list, project.trim()])
     const progress = Object.fromEntries(chosen.map((s) => [s.id, 'waiting']))
     const decisions = run?.decisions ?? {} // kept by requirement pair, so they survive a new run
     setRun(() => ({
@@ -333,13 +349,16 @@ export default function RequirementAnalyzer({ onGenerateTestCases, reopen }) {
           <h1>Requirement Analyzer</h1>
           <p className="hint">{mode === 'live' ? 'Analyze requirement documents and the live websites they reference.' : 'Analyze requirements from multiple sources in one workspace.'}</p>
         </div>
-        <div className="field project-field">
-          <label htmlFor="project-name">Project</label>
-          <input id="project-name" className="input" list="project-names" value={project} onChange={(e) => setProject(e.target.value)}
-            maxLength={120} placeholder="Name this project" />
-          <datalist id="project-names">{projects.map((p) => <option key={p} value={p} />)}</datalist>
-        </div>
       </div>
+
+      <ProjectScopeBar what="New analyses and assessments" {...projectNav} />
+
+      {automationNotice && (
+        <p className="status status-info" role="status">
+          The Automation Assessment is part of an analysis. Add your requirement sources, keep "Automation feasibility assessment" selected, and analyze. The assessment then opens in its own tab of the results.{' '}
+          <button type="button" className="link-btn" onClick={() => setAutomationNotice(false)}>Dismiss</button>
+        </p>
+      )}
 
       <Tabs tabs={[{ key: 'multi', label: 'Multi-source analysis' }, { key: 'live', label: 'Document + Live URL Analysis' }]} value={mode} onChange={setMode}
         idPrefix="analyzer-mode" label="Analysis type" variant="line" />
@@ -385,6 +404,7 @@ export default function RequirementAnalyzer({ onGenerateTestCases, reopen }) {
             onRetryAll={analyzeAll}
             canRetryAll={usable.length > 0}
             onGenerateTestCases={onGenerateTestCases}
+            focusTab={focusTab}
           />
         </>
       )}

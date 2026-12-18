@@ -1,10 +1,11 @@
+import BatchPicker from './BatchPicker.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { download } from '../../utils/clipboard.js'
 import { fileName as datedName } from '../../utils/exporters.js'
 import {
   APPROACHES, RATINGS, EMPTY_FILTERS, withOverrides, assessmentCounts, filterScenarios,
-  assessmentToCsv, scenarioHandoff, isOpportunity,
+  assessmentToCsv, scenarioHandoffInBatches, isOpportunity,
 } from '../../utils/automationAssessment.js'
 
 const APPROACH_ICON = { Automation: 'refresh', Manual: 'edit', Hybrid: 'link' }
@@ -31,6 +32,7 @@ export default function AutomationAssessment({
   }
   const [exporting, setExporting] = useState(false)
   const [notice, setNotice] = useState('')
+  const [batches, setBatches] = useState(null)
 
   const scenarios = useMemo(() => (state.data ? withOverrides(state.data.scenarios, state.overrides) : []), [state.data, state.overrides])
   const counts = assessmentCounts(scenarios)
@@ -50,8 +52,10 @@ export default function AutomationAssessment({
 
   function generate(ids) {
     const chosen = scenarios.filter((s) => ids.includes(s.id))
-    const handoff = scenarioHandoff({ fileName, analysis, scenarios: chosen })
-    if (handoff.error) setNotice(handoff.error)
+    const handoff = scenarioHandoffInBatches({ fileName, analysis, scenarios: chosen })
+    setBatches(handoff.batches ? handoff : null)
+    if (handoff.batches) setNotice('')
+    else if (handoff.error) setNotice(handoff.error)
     else onGenerateTestCases?.(handoff)
   }
 
@@ -133,6 +137,7 @@ export default function AutomationAssessment({
         </div>
       )}
       {notice && <p className="status status-success" role="status">{notice}</p>}
+      {batches && <BatchPicker key={batches.batches.map((b) => b.ids.join()).join('|')} result={batches} noun="scenarios" onSend={(h) => onGenerateTestCases?.(h)} onClose={() => setBatches(null)} />}
 
       <div className="metric-grid">
         <Metric label="Automation Recommended" value={counts.automation} tone="good" icon={APPROACH_ICON.Automation} />

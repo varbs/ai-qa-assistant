@@ -125,3 +125,19 @@ test('related findings and the traceability CSV, with formula cells neutralized'
   assert.match(csv.split('\r\n')[0], /^"ID","Requirement","Description","Category","Source Document","Source Reference","Priority","Status"/)
   assert.doesNotMatch(csv, /(^|,)"[=+@-]/m)
 })
+
+test('too many requirements for one generation come back as batches, in analysis order', () => {
+  const c = two()
+  const template = c.analysis.functional_requirements[0]
+  c.analysis.functional_requirements = Array.from({ length: 30 }, (_, i) => ({ ...template, id: `FR-${i + 1}`, description: 'The order total includes tax and shipping. '.repeat(10) }))
+  const sources = [{ id: 'D1', name: 'Toolshop.md' }]
+  const ids = c.analysis.functional_requirements.map((r) => r.id)
+  const out = requirementsHandoff({ consolidated: c, sources, selectedIds: [...ids].reverse(), scenarios: [], project: 'Toolshop' })
+  assert.match(out.error, /too long for one generation/)
+  assert.ok(out.batches.length > 1)
+  assert.deepEqual(out.batches.flatMap((b) => b.ids), ids)
+  for (const b of out.batches) {
+    assert.ok(b.handoff.requirement.length <= 10000)
+    assert.equal(b.handoff.featureName, 'Toolshop')
+  }
+})

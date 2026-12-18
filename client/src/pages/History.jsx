@@ -113,7 +113,7 @@ export default function History({ onContinue, onRerun, onStartModule, screen, on
           <div id={`history-panel-${view}`} role="tabpanel" aria-labelledby={`history-tab-${view}`}>
             {view === 'tags'
               ? <TagManager reloadKey={reloadKey} onChanged={reload} notify={push} />
-              : <HistoryList key={view} view={view} actions={actions} reloadKey={reloadKey} busy={busy} onStartModule={onStartModule} />}
+              : <HistoryList key={`${view}-${JSON.stringify(screen.filters ?? {})}`} view={view} actions={actions} reloadKey={reloadKey} busy={busy} onStartModule={onStartModule} initialFilters={screen.filters} />}
           </div>
         </>
       )}

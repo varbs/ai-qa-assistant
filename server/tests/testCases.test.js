@@ -196,3 +196,19 @@ test('a schema the API finds too large is retried with the schema in the prompt'
   assert.match(calls[1].system, /must match this JSON schema/);
   assert.equal(response.body.result.testCases.length, 3);
 });
+
+test('the answer budget grows with assessed scenarios, within the generator limit', async () => {
+  const { tokensFor } = await import('../src/routes/testCases.js');
+  const plain = tokensFor({ count: 10, detailLevel: 'Standard', scenarios: [] });
+  const eight = tokensFor({ count: 10, detailLevel: 'Standard', scenarios: Array(8).fill({}) });
+  assert.equal(plain, 10000);
+  assert.ok(eight > 16000, 'eight scenarios need more than the old 16,000 limit');
+  assert.ok(tokensFor({ count: 30, detailLevel: 'Detailed', scenarios: Array(50).fill({}) }) <= 32000);
+});
+
+test('a cut-off answer says how to make the request smaller', async () => {
+  const ai = { async askClaude() { throw new AppError(502, 'The AI answer was too long and got cut off. Try a shorter input.', 'stop_reason=max_tokens'); } };
+  const response = await request(createApp({ aiService: ai })).post('/api/test-cases/generate').send({ requirement: SAMPLE_REQUIREMENT_TC });
+  assert.equal(response.status, 502);
+  assert.match(response.body.error, /fewer test cases.*fewer requirements or scenarios/);
+});

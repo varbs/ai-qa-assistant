@@ -9,6 +9,7 @@ import { requirementsHandoff, sourcesLabel } from '../../utils/multiSource.js'
 import { CROSS_STATUS, crossToMarkdown, liveSummary } from '../../utils/liveUrls.js'
 import { CrossStatus, UrlStatus } from './UrlStatus.jsx'
 import { ScreenshotDialog } from './LiveInspection.jsx'
+import BatchPicker from '../document/BatchPicker.jsx'
 
 const TABS = [
   { key: 'overview', label: 'Overview' },
@@ -26,6 +27,7 @@ export default function LiveResults({ project, run, setRun, liveRun, urls, cross
   const [shot, setShot] = useState(null)
   const [selected, setSelected] = useState([])
   const [notice, setNotice] = useState('')
+  const [batches, setBatches] = useState(null)
 
   const consolidated = run?.consolidated
   const analysis = consolidated?.analysis
@@ -41,7 +43,9 @@ export default function LiveResults({ project, run, setRun, liveRun, urls, cross
   const setAssessment = (next) => setRun((r) => ({ ...r, assessment: typeof next === 'function' ? next(r.assessment) : next }))
   function send(ids) {
     const handoff = requirementsHandoff({ consolidated, sources: run.sources, selectedIds: ids, scenarios, project })
-    if (handoff.error) setNotice(handoff.error)
+    setBatches(handoff.batches ? handoff : null)
+    if (handoff.batches) setNotice('')
+    else if (handoff.error) setNotice(handoff.error)
     else onGenerateTestCases?.(handoff)
   }
   function openShot(pageId) {
@@ -79,6 +83,7 @@ export default function LiveResults({ project, run, setRun, liveRun, urls, cross
         </div>
       </div>
       {notice && <p className="status status-warning" role="status">{notice}</p>}
+      {batches && <BatchPicker key={batches.batches.map((b) => b.ids.join()).join('|')} result={batches} noun={batches.batches[0].handoff.scenarios ? 'scenarios' : 'requirements'} onSend={(h) => onGenerateTestCases?.(h)} onClose={() => setBatches(null)} />}
 
       <div className="metric-grid live-metrics">
         <Metric label="Total requirements" value={consolidated ? counts.requirements : '—'} tone="blue" />

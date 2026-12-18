@@ -1,3 +1,4 @@
+import BatchPicker from '../document/BatchPicker.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import Tabs from '../Tabs.jsx'
@@ -26,13 +27,20 @@ export function RequirementStatus({ status }) {
 }
 
 /** Screen 2: the consolidated results of every analyzed source. */
-export default function ConsolidatedResults({ run, setRun, project, onRetryFindings, onRetryAssessment, onRetryAll, canRetryAll, onGenerateTestCases }) {
-  const [tab, setTab] = useState('overview')
+export default function ConsolidatedResults({ run, setRun, project, onRetryFindings, onRetryAssessment, onRetryAll, canRetryAll, onGenerateTestCases, focusTab }) {
+  const [tab, setTab] = useState(focusTab?.tab ?? 'overview')
+  const [seenFocus, setSeenFocus] = useState(focusTab?.id ?? null)
+  // Another screen asked for a tab (the Automation Assessment entry in the sidebar).
+  if (focusTab && focusTab.id !== seenFocus) {
+    setSeenFocus(focusTab.id)
+    setTab(focusTab.tab)
+  }
   const [drawerId, setDrawerId] = useState(null)
   const [query, setQuery] = useState('')
   const [sourceFilter, setSourceFilter] = useState('All')
   const [statusFilter, setStatusFilter] = useState('All')
   const [notice, setNotice] = useState('')
+  const [batches, setBatches] = useState(null)
   const opener = useRef(null)
 
   const busy = run.status === 'analyzing' || run.status === 'combining'
@@ -84,7 +92,9 @@ export default function ConsolidatedResults({ run, setRun, project, onRetryFindi
 
   function sendSelected() {
     const handoff = requirementsHandoff({ consolidated, sources: run.sources, selectedIds: selected, scenarios, project })
-    if (handoff.error) setNotice(handoff.error)
+    setBatches(handoff.batches ? handoff : null)
+    if (handoff.batches) setNotice('')
+    else if (handoff.error) setNotice(handoff.error)
     else onGenerateTestCases?.(handoff)
   }
 
@@ -153,6 +163,7 @@ export default function ConsolidatedResults({ run, setRun, project, onRetryFindi
       />
       <p className="review-note">AI-generated draft. Every requirement cites its source. Nothing here has been tested or verified.</p>
       {notice && <p className="status status-error" role="alert">{notice}</p>}
+      {batches && <BatchPicker key={batches.batches.map((b) => b.ids.join()).join('|')} result={batches} noun={batches.batches[0].handoff.scenarios ? 'scenarios' : 'requirements'} onSend={(h) => onGenerateTestCases?.(h)} onClose={() => setBatches(null)} />}
 
       {run.failed?.length > 0 && (
         <div className="status status-warning" role="status">
